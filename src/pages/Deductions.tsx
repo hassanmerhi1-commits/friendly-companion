@@ -41,6 +41,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { DeductionSchedulingMode } from '@/types/deduction';
 import { buildSelectablePayrollMonths } from '@/lib/payroll-period-options';
+import { calculateInstallments, effectiveMonthlyAmount } from '@/lib/deduction-entry';
 
 const WAREHOUSE_LOSS_MAX_RATE = 0.25;
 
@@ -78,6 +79,8 @@ export default function Deductions() {
   const [filterEmployee, setFilterEmployee] = useState<string>('all');
   const [filterBranch, setFilterBranch] = useState<string>('all');
   const [manualOverride, setManualOverride] = useState(false);
+  /** Explicit monthly prestação on edit — must NOT be recomputed as total÷installments. */
+  const [editMonthlyPrestacao, setEditMonthlyPrestacao] = useState(0);
   const [formData, setFormData] = useState<DeductionFormData>({
     employeeId: '',
     type: 'salary_advance',
@@ -162,32 +165,55 @@ export default function Deductions() {
     [employeeNetSalary]
   );
 
-  useEffect(() => {
-    if (!isEditDialogOpen) return;
-    if (isWarehouseLoss && !manualOverride && warehouseLossMaxMonthly > 0 && formData.totalAmount > 0) {
-      const autoInstallments = Math.max(1, Math.ceil(formData.totalAmount / warehouseLossMaxMonthly));
-      if (formData.installments !== autoInstallments) {
-        setFormData(prev => ({ ...prev, installments: autoInstallments }));
-      }
+  const editInstallments = useMemo(
+    () =>
+      calculateInstallments({
+        type: formData.type as DeductionType,
+        totalAmount: formData.totalAmount,
+        monthlyPrestacao: editMonthlyPrestacao,
+        manualOverride,
+        warehouseCap: warehouseLossMaxMonthly,
+      }),
+    [
+      formData.type,
+      formData.totalAmount,
+      editMonthlyPrestacao,
+      manualOverride,
+      warehouseLossMaxMonthly,
+    ]
+  );
+
+  const monthlyAmount = useMemo(
+    () =>
+      effectiveMonthlyAmount({
+        type: formData.type as DeductionType,
+        totalAmount: formData.totalAmount,
+        monthlyPrestacao: editMonthlyPrestacao,
+        manualOverride,
+        warehouseCap: warehouseLossMaxMonthly,
+      }),
+    [
+      formData.type,
+      formData.totalAmount,
+      editMonthlyPrestacao,
+      manualOverride,
+      warehouseLossMaxMonthly,
+    ]
+  );
+
+  const lastEditInstallmentAmount = useMemo(() => {
+    if (editInstallments > 1 && formData.totalAmount > 0 && monthlyAmount > 0) {
+      return Math.max(0, formData.totalAmount - monthlyAmount * (editInstallments - 1));
     }
-  }, [
-    isEditDialogOpen,
-    isWarehouseLoss,
-    manualOverride,
-    warehouseLossMaxMonthly,
-    formData.totalAmount,
-    formData.installments,
-  ]);
+    return monthlyAmount;
+  }, [editInstallments, formData.totalAmount, monthlyAmount]);
 
-  const monthlyAmount = (isWarehouseLoss && !manualOverride && warehouseLossMaxMonthly > 0)
-    ? warehouseLossMaxMonthly
-    : (formData.installments > 0 ? formData.totalAmount / formData.installments : formData.totalAmount);
-
-  const exceedsLimit = isWarehouseLoss
-    && manualOverride
-    && formData.installments > 0
-    && warehouseLossMaxMonthly > 0
-    && (formData.totalAmount / formData.installments) > warehouseLossMaxMonthly;
+  const exceedsLimit =
+    isWarehouseLoss &&
+    manualOverride &&
+    editMonthlyPrestacao > 0 &&
+    warehouseLossMaxMonthly > 0 &&
+    editMonthlyPrestacao > warehouseLossMaxMonthly;
 
   const resetForm = () => {
     setFormData({
@@ -199,6 +225,7 @@ export default function Deductions() {
       installments: 1,
       schedulingMode: 'parallel',
     });
+    setEditMonthlyPrestacao(0);
     setManualOverride(false);
   };
 
@@ -236,6 +263,14 @@ export default function Deductions() {
       deductFromPeriodId: deduction.deductFromPeriodId,
       schedulingMode: resolveSchedulingMode(deduction),
     });
+    // Keep the stored monthly amount — never derive it as total÷installments on open/save.
+    setEditMonthlyPrestacao(
+      deduction.amount > 0 && deduction.amount !== deduction.totalAmount
+        ? deduction.amount
+        : deduction.installments > 1
+          ? deduction.totalAmount / deduction.installments
+          : deduction.totalAmount
+    );
 
     if (deduction.type === 'warehouse_loss') {
       setManualOverride(Boolean(deduction.ignoreWarehouseCap));
@@ -252,14 +287,31 @@ export default function Deductions() {
       toast.error(language === 'pt' ? 'Preencha os campos obrigatórios' : 'Fill in required fields');
       return;
     }
-    
-    const normalizedInstallments = (isWarehouseLoss && !manualOverride && warehouseLossMaxMonthly > 0)
-      ? Math.max(1, Math.ceil(formData.totalAmount / warehouseLossMaxMonthly))
-      : Math.max(1, formData.installments);
 
-    const newMonthlyAmount = (isWarehouseLoss && !manualOverride && warehouseLossMaxMonthly > 0)
-      ? warehouseLossMaxMonthly
-      : formData.totalAmount / normalizedInstallments;
+    const needsMonthly =
+      !isWarehouseLoss || manualOverride;
+    if (needsMonthly && editMonthlyPrestacao <= 0) {
+      toast.error(
+        language === 'pt' ? 'Informe o valor da prestação mensal' : 'Enter the monthly installment amount'
+      );
+      return;
+    }
+
+    const normalizedInstallments = calculateInstallments({
+      type: formData.type as DeductionType,
+      totalAmount: formData.totalAmount,
+      monthlyPrestacao: editMonthlyPrestacao,
+      manualOverride,
+      warehouseCap: warehouseLossMaxMonthly,
+    });
+
+    const newMonthlyAmount = effectiveMonthlyAmount({
+      type: formData.type as DeductionType,
+      totalAmount: formData.totalAmount,
+      monthlyPrestacao: editMonthlyPrestacao,
+      manualOverride,
+      warehouseCap: warehouseLossMaxMonthly,
+    });
 
     // Keep remaining from current row (history-reconciled); do not recompute as paid*newMonthly
     // (past installments may have been below the new monthly amount).
@@ -510,11 +562,8 @@ export default function Deductions() {
             checked={manualOverride}
             onCheckedChange={(checked) => {
               setManualOverride(checked);
-              if (checked && formData.totalAmount > 0) {
-                setFormData((prev) => ({
-                  ...prev,
-                  installments: 1,
-                }));
+              if (checked && formData.totalAmount > 0 && editMonthlyPrestacao <= 0) {
+                setEditMonthlyPrestacao(formData.totalAmount);
               }
             }}
           />
@@ -577,43 +626,42 @@ export default function Deductions() {
           </Select>
         </div>
       )}
-      
-      {/* Flexible Installments - free numeric input */}
+
+      {/* Monthly prestação first (same as create) — installments are derived, never force equal split */}
+      <div className={cn('space-y-2', isWarehouseLoss && !manualOverride && 'hidden')}>
+        <Label>{language === 'pt' ? 'Prestação mensal (AOA) *' : 'Monthly installment (AOA) *'}</Label>
+        <Input
+          type="number"
+          min={0}
+          value={editMonthlyPrestacao || ''}
+          onChange={(e) => setEditMonthlyPrestacao(Math.max(0, Number(e.target.value)))}
+          placeholder={language === 'pt' ? 'Ex: 150000' : 'E.g.: 150000'}
+        />
+        <p className="text-xs text-muted-foreground">
+          {language === 'pt'
+            ? 'Este valor é o que sai na folha. O número de meses é calculado a partir do total.'
+            : 'This is what hits payroll. Month count is calculated from the total.'}
+        </p>
+      </div>
+
       <div className="space-y-2">
         <Label>{language === 'pt' ? 'Número de Prestações' : 'Number of Installments'}</Label>
-        <div className={cn("flex items-center gap-2", !(isWarehouseLoss && !manualOverride) && "hidden")}>
-          <Input
-            type="number"
-            value={formData.installments}
-            readOnly
-            className="bg-muted"
-          />
+        <div className="flex items-center gap-2">
+          <Input type="number" value={editInstallments} readOnly className="bg-muted" />
           <Badge variant="outline" className="whitespace-nowrap text-xs">
-            {language === 'pt' ? 'Auto (25%)' : 'Auto (25%)'}
+            {isWarehouseLoss && !manualOverride
+              ? language === 'pt'
+                ? 'Auto (25%)'
+                : 'Auto (25%)'
+              : language === 'pt'
+                ? 'Auto'
+                : 'Auto'}
           </Badge>
-        </div>
-
-        <div className={cn(isWarehouseLoss && !manualOverride && "hidden")}>
-          <Input
-            type="number"
-            min={1}
-            value={formData.installments}
-            onChange={(e) => setFormData(prev => ({ ...prev, installments: Math.max(1, Number(e.target.value)) }))}
-            placeholder={language === 'pt' ? 'Ex: 1, 6, 24...' : 'E.g.: 1, 6, 24...'}
-          />
-          {formData.installments === 1 && (
-            <p className="text-xs text-muted-foreground mt-1">
-              {language === 'pt'
-                ? 'Pagamento único — desconto total no mês (com valor personalizado activo)'
-                : 'Single payment — full amount this month (custom mode on)'}
-            </p>
-          )}
         </div>
       </div>
 
-      {/* Show calculated monthly amount */}
-      {formData.totalAmount > 0 && (
-        <div className={cn("p-3 rounded-lg", exceedsLimit ? 'bg-destructive/10 border border-destructive/20' : 'bg-muted')}>
+      {formData.totalAmount > 0 && monthlyAmount > 0 && (
+        <div className={cn('p-3 rounded-lg', exceedsLimit ? 'bg-destructive/10 border border-destructive/20' : 'bg-muted')}>
           {exceedsLimit && (
             <div className="flex items-center gap-2 text-sm text-destructive mb-2">
               <AlertTriangle className="h-4 w-4" />
@@ -630,15 +678,25 @@ export default function Deductions() {
               {formatAOA(monthlyAmount)}
             </span>
           </div>
-          {formData.installments > 1 && (
-            <div className="flex justify-between text-sm mt-1">
-              <span className="text-muted-foreground">
-                {language === 'pt' ? 'Durante:' : 'Over:'}
-              </span>
-              <span className="font-medium">
-                {formData.installments} {language === 'pt' ? 'meses' : 'months'}
-              </span>
-            </div>
+          {editInstallments > 1 && (
+            <>
+              <div className="flex justify-between text-sm mt-1">
+                <span className="text-muted-foreground">
+                  {language === 'pt' ? 'Durante:' : 'Over:'}
+                </span>
+                <span className="font-medium">
+                  {editInstallments} {language === 'pt' ? 'meses' : 'months'}
+                </span>
+              </div>
+              {Math.abs(lastEditInstallmentAmount - monthlyAmount) > 1 && (
+                <div className="flex justify-between text-sm mt-1">
+                  <span className="text-muted-foreground">
+                    {language === 'pt' ? 'Última prestação:' : 'Last installment:'}
+                  </span>
+                  <span className="font-medium">{formatAOA(lastEditInstallmentAmount)}</span>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
