@@ -2,7 +2,12 @@
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
   "appId": "com.payrollao.app",
   "productName": "PayrollAO",
-  "asar": false,
+  "asar": true,
+  "asarUnpack": [
+    "**/node_modules/better-sqlite3/**/*",
+    "**/node_modules/bindings/**/*",
+    "**/node_modules/file-uri-to-path/**/*"
+  ],
   "npmRebuild": false,
   "buildDependenciesFromSource": false,
   "electronVersion": "33.4.11",
@@ -35,10 +40,6 @@
       {
         "target": "nsis",
         "arch": ["x64"]
-      },
-      {
-        "target": "portable",
-        "arch": ["x64"]
       }
     ],
     "artifactName": "${productName}-${version}.${ext}",
@@ -50,7 +51,8 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "PayrollAO"
+    "shortcutName": "PayrollAO",
+    "runAfterFinish": true
   },
   "linux": {
     "target": ["AppImage", "deb"],

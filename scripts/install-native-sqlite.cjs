@@ -12,12 +12,14 @@ const electronVersion = String(pkg.devDependencies?.electron || '33.4.11').repla
 
 const packedOnly = process.argv.includes('--packed');
 
+const packedCandidates = [
+  path.join(root, 'release', 'win-unpacked', 'resources', 'app.asar.unpacked', 'node_modules', 'better-sqlite3'),
+  path.join(root, 'release', 'win-unpacked', 'resources', 'app', 'node_modules', 'better-sqlite3'),
+];
+
 const targets = packedOnly
-  ? [path.join(root, 'release', 'win-unpacked', 'resources', 'app', 'node_modules', 'better-sqlite3')]
-  : [
-      path.join(root, 'node_modules', 'better-sqlite3'),
-      path.join(root, 'release', 'win-unpacked', 'resources', 'app', 'node_modules', 'better-sqlite3'),
-    ];
+  ? packedCandidates
+  : [path.join(root, 'node_modules', 'better-sqlite3'), ...packedCandidates];
 
 let installed = 0;
 
