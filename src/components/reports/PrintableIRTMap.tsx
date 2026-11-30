@@ -89,11 +89,13 @@ export const PrintableIRTMap: React.FC<PrintableIRTMapProps> = ({
             <p><strong>NIF:</strong> {companyNif}</p>
           </div>
           <div className="text-right">
-            {branch && (
+            {branch ? (
               <>
                 <p><strong>Filial:</strong> {branch.name}</p>
                 <p><strong>Cidade:</strong> {branch.city}</p>
               </>
+            ) : (
+              <p><strong>Filial:</strong> Todas as filiais</p>
             )}
             <p><strong>Data de Emissão:</strong> {new Date().toLocaleDateString('pt-AO')}</p>
           </div>

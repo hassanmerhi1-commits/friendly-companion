@@ -167,15 +167,20 @@ export function PrintablePayrollSheet({
           <div className="header-info">
             <div className="company-name">{companyName}</div>
             <div>NIF: {companyNif}</div>
-            {branch && (
+            {branch ? (
+              <>
+                <div>
+                  <strong>{language === 'pt' ? 'Filial' : 'Branch'}:</strong> {branch.name} ({branch.code})
+                  {warehouseName && <> | <strong>{language === 'pt' ? 'Armazém' : 'Warehouse'}:</strong> {warehouseName}</>}
+                </div>
+                <div>
+                  {branch.address}, {branch.city} - {branch.province}
+                </div>
+              </>
+            ) : (
               <div>
-                <strong>{language === 'pt' ? 'Filial' : 'Branch'}:</strong> {branch.name} ({branch.code})
-                {warehouseName && <> | <strong>{language === 'pt' ? 'Armazém' : 'Warehouse'}:</strong> {warehouseName}</>}
-              </div>
-            )}
-            {branch && (
-              <div>
-                {branch.address}, {branch.city} - {branch.province}
+                <strong>{language === 'pt' ? 'Filial' : 'Branch'}:</strong>{' '}
+                {language === 'pt' ? 'Todas as filiais' : 'All branches'}
               </div>
             )}
             <div className="document-title">{t.title}</div>

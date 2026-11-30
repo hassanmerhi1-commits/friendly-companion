@@ -107,9 +107,9 @@ interface ReportDef {
 }
 
 const REPORT_DEFS: ReportDef[] = [
-  { id: 'fiscal_pack', type: 'fiscal_pack', category: 'fiscal', namePt: 'Pacote Fiscal do Mês', nameEn: 'Monthly Fiscal Pack', descPt: 'INSS + IRT + Folha mensal (requer filial)', descEn: 'INSS + IRT + monthly payroll (branch required)', icon: Package, needsPayroll: true, needsBranch: true },
+  { id: 'fiscal_pack', type: 'fiscal_pack', category: 'fiscal', namePt: 'Pacote Fiscal do Mês', nameEn: 'Monthly Fiscal Pack', descPt: 'INSS + IRT + Folha mensal (uma filial ou todas)', descEn: 'INSS + IRT + monthly payroll (one branch or all)', icon: Package, needsPayroll: true },
   { id: 'inss', type: 'inss', category: 'fiscal', namePt: 'Mapa de INSS', nameEn: 'INSS Map', descPt: 'Contribuições Segurança Social (3% + 8%)', descEn: 'Social security contributions (3% + 8%)', icon: Landmark, needsPayroll: true },
-  { id: 'irt', type: 'irt', category: 'fiscal', namePt: 'Mapa de IRT', nameEn: 'IRT Map', descPt: 'Retenção na fonte — Imposto sobre Rendimentos', descEn: 'Withholding tax — income tax map', icon: FileCheck, needsPayroll: true },
+  { id: 'irt', type: 'irt', category: 'fiscal', namePt: 'Mapa de IRT', nameEn: 'IRT Map', descPt: 'Retenção na fonte — Imposto sobre Rendimentos (uma filial ou todas)', descEn: 'Withholding tax — income tax map (one branch or all)', icon: FileCheck, needsPayroll: true },
   { id: 'salary', type: 'salary', category: 'payroll', namePt: 'Folha Mensal de Salários', nameEn: 'Monthly Payroll Sheet', descPt: 'Resumo completo da folha do período', descEn: 'Full payroll summary for the period', icon: DollarSign, needsPayroll: true },
   { id: 'cost', type: 'cost', category: 'payroll', namePt: 'Análise de Custos', nameEn: 'Cost Analysis', descPt: 'Custos laborais por departamento', descEn: 'Labor costs by department', icon: TrendingUp, needsPayroll: true },
   { id: 'bonus', type: 'bonus', category: 'payroll', namePt: 'Relatório de Bónus', nameEn: 'Bonus Report', descPt: 'Bónus mensal por funcionário', descEn: 'Monthly bonus by employee', icon: DollarSign, needsPayroll: true },
@@ -369,10 +369,6 @@ export default function Reports() {
     }
 
     if (['inss', 'irt', 'fiscal_pack'].includes(type as string)) {
-      if (selectedBranchId === 'all') {
-        toast.error(pt ? 'Seleccione uma filial para mapas fiscais' : 'Select a branch for fiscal maps');
-        return;
-      }
       if (selectedPeriod && !['approved', 'paid'].includes(selectedPeriod.status)) {
         toast.warning(
           pt
@@ -541,7 +537,7 @@ export default function Reports() {
           <Button
             size="sm"
             className="h-8 text-xs gap-1 ml-auto shrink-0"
-            disabled={selectedBranchId === 'all' || filteredEntries.length === 0}
+            disabled={filteredEntries.length === 0}
             onClick={handleFiscalPack}
           >
             <Package className="h-3.5 w-3.5" />
@@ -811,7 +807,9 @@ export default function Reports() {
             <DialogHeader>
               <DialogTitle>
                 {pt ? 'Pacote Fiscal' : 'Fiscal Pack'} — {periodLabel}
-                {selectedBranch ? ` · ${selectedBranch.name}` : ''}
+                {selectedBranch
+                  ? ` · ${selectedBranch.name}`
+                  : ` · ${pt ? 'Todas as filiais' : 'All branches'}`}
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-8">
