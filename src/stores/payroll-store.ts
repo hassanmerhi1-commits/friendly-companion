@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { PayrollPeriod, PayrollEntry, PayrollSummary } from '@/types/payroll';
 import type { Employee } from '@/types/employee';
-import { calculatePayroll, calculateAbsenceDeduction, calculateOvertime, calculateHourlyRate } from '@/lib/angola-labor-law';
+import { calculatePayroll, calculateAbsenceDeduction, calculateOvertime, calculateHourlyRate, calculateChristmasSubsidyForYear } from '@/lib/angola-labor-law';
 import { buildPayrollLeaveNotes, leaveNotesAreEqual } from '@/lib/absence-utils';
 import {
   applySalaryAdvanceFifoForPeriod,
@@ -614,6 +614,27 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
             }
           }
 
+          // December: Subsídio de Natal (art. 238.º) from base salary + hire date.
+          // Other months keep a value already typed on the folha.
+          // Base-pay-only staff never receive it.
+          const thirteenthMonthValue = basePayOnly
+            ? 0
+            : period.month === 12
+              ? calculateChristmasSubsidyForYear(
+                  emp.baseSalary,
+                  emp.hireDate,
+                  period.year,
+                  period.endDate
+                )
+              : preserved13thMonth > 0
+                ? preserved13thMonth
+                : 0;
+          if (period.month === 12 && thirteenthMonthValue > 0) {
+            console.log(
+              `[Payroll] Subsídio de Natal for ${emp.firstName}: ${thirteenthMonthValue} Kz (hire ${emp.hireDate || 'n/a'})`
+            );
+          }
+
           // Calculate payroll FIRST so we know the net salary for warehouse loss cap
           const payrollResult = calculatePayroll({
             baseSalary: emp.baseSalary,
@@ -626,8 +647,8 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
             overtimeHoursHoliday,
             isRetired: emp.isRetired,
             isColaborador: emp.contractType === 'colaborador',
-            include13thMonth: !basePayOnly && preserved13thMonth > 0,
-            thirteenthMonthValue: !basePayOnly && preserved13thMonth > 0 ? preserved13thMonth : 0,
+            include13thMonth: thirteenthMonthValue > 0,
+            thirteenthMonthValue,
             includeHolidaySubsidy: holidaySubsidyAmount > 0,
             holidaySubsidyValue: holidaySubsidyAmount,
           });

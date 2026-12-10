@@ -29,7 +29,7 @@ import { PrintableColaboradorSheet } from "@/components/payroll/PrintableColabor
 import { AdminPasswordDialog } from "@/components/payroll/AdminPasswordDialog";
 import { EarlyPaymentDialog } from "@/components/payroll/EarlyPaymentDialog";
 import { PayrollOneOffExtraDialog } from "@/components/payroll/PayrollOneOffExtraDialog";
-import { formatAOA } from "@/lib/angola-labor-law";
+import { calculateChristmasSubsidyForYear, formatAOA } from "@/lib/angola-labor-law";
 import {
   getEarlyPaymentRecordAmount,
   getGrossEarningsBeforeDeductions,
@@ -1004,24 +1004,40 @@ const Payroll = () => {
                             key={`natal-${entry.id}-${entry.thirteenthMonth}`}
                             onBlur={(e) => {
                               const value = parseFloat(e.target.value) || 0;
-                              const minValue = Math.round(entry.baseSalary * 0.5);
-                              if (value > 0 && value < minValue) {
+                              if (value === entry.thirteenthMonth) return;
+                              const december = currentPeriod?.month === 12;
+                              const minValue = december && currentPeriod
+                                ? calculateChristmasSubsidyForYear(
+                                    entry.baseSalary,
+                                    entry.employee?.hireDate,
+                                    currentPeriod.year,
+                                    currentPeriod.endDate
+                                  )
+                                : Math.round(entry.baseSalary * 0.5);
+                              if (value > 0 && minValue > 0 && value < minValue) {
                                 toast.error(
                                   language === 'pt'
-                                    ? `Mínimo legal: ${formatAOA(minValue)} (50% do salário base)`
-                                    : `Legal minimum: ${formatAOA(minValue)} (50% of base salary)`
+                                    ? `Mínimo legal: ${formatAOA(minValue)} (50% do salário base, proporcional aos meses completos)`
+                                    : `Legal minimum: ${formatAOA(minValue)} (50% of base salary, proportional to complete months)`
                                 );
                                 return;
                               }
-                              if (value !== entry.thirteenthMonth) {
-                                handleUpdate13thMonth(entry, value);
-                              }
+                              handleUpdate13thMonth(entry, value);
                             }}
                             className="w-24 text-right font-mono text-sm h-7"
-                            placeholder={formatAOA(Math.round(entry.baseSalary * 0.5))}
-                            title={language === 'pt' 
-                              ? `Mínimo: ${formatAOA(Math.round(entry.baseSalary * 0.5))} (50% do salário base)` 
-                              : `Minimum: ${formatAOA(Math.round(entry.baseSalary * 0.5))} (50% of base salary)`}
+                            placeholder={formatAOA(
+                              currentPeriod?.month === 12
+                                ? calculateChristmasSubsidyForYear(
+                                    entry.baseSalary,
+                                    entry.employee?.hireDate,
+                                    currentPeriod.year,
+                                    currentPeriod.endDate
+                                  )
+                                : Math.round(entry.baseSalary * 0.5)
+                            )}
+                            title={language === 'pt'
+                              ? 'Dezembro: calculado no Calcular (50% do base × meses completos / 12). Pode ajustar depois.'
+                              : 'December: filled on Calculate (50% of base × complete months / 12). You can adjust after.'}
                           />
                         ) : (
                           <span className="font-mono text-sm">{formatAOA(entry.thirteenthMonth)}</span>

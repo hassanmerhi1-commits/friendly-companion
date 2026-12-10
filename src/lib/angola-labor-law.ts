@@ -360,16 +360,67 @@ export function calculateAnnualLeaveDays(yearsOfService: number): number {
   return baseDays + extraDays;
 }
 
+function parseYmdParts(value: string | undefined | null): { y: number; m: number; d: number } | null {
+  if (!value) return null;
+  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  return { y, m, d };
+}
+
+/**
+ * Complete calendar months of effective service in `year`, up to `asOfYmd`.
+ * Lei n.º 12/23, art. 238.º n.º 3 — only complete months count.
+ * A month counts when the worker was already employed on the 1st of that month.
+ * No hire date is treated as already in service for the whole year.
+ */
+export function completeServiceMonthsInYear(
+  hireDate: string | undefined | null,
+  year: number,
+  asOfYmd: string
+): number {
+  const asOf = parseYmdParts(asOfYmd);
+  if (!asOf || asOf.y < year) return 0;
+  const lastMonth = asOf.y > year ? 12 : asOf.m;
+
+  const hire = parseYmdParts(hireDate);
+  if (!hire) return lastMonth;
+
+  const hiredAfterAsOf =
+    hire.y > asOf.y ||
+    (hire.y === asOf.y && (hire.m > asOf.m || (hire.m === asOf.m && hire.d > asOf.d)));
+  if (hiredAfterAsOf || hire.y > year) return 0;
+
+  const firstMonth = hire.y < year ? 1 : hire.d === 1 ? hire.m : hire.m + 1;
+  if (firstMonth > lastMonth) return 0;
+  return Math.min(12, lastMonth - firstMonth + 1);
+}
+
 /**
  * Calculate 13th month salary (Subsídio de Natal)
- * Proportional to months worked in the year
+ * Lei n.º 12/23, art. 238.º: minimum 50% of base salary per year of service,
+ * proportional to complete months when the year is not complete.
  */
 export function calculate13thMonth(
   baseSalary: number,
   monthsWorked: number = 12
 ): number {
-  const proportion = monthsWorked / 12;
+  const months = Math.min(12, Math.max(0, monthsWorked));
+  const proportion = months / 12;
   return Math.round(baseSalary * LABOR_LAW.THIRTEENTH_MONTH.RATE * proportion);
+}
+
+/** Legal minimum Subsídio de Natal for a payroll year, as of `asOfYmd`. */
+export function calculateChristmasSubsidyForYear(
+  baseSalary: number,
+  hireDate: string | undefined | null,
+  year: number,
+  asOfYmd: string
+): number {
+  return calculate13thMonth(baseSalary, completeServiceMonthsInYear(hireDate, year, asOfYmd));
 }
 
 /**
