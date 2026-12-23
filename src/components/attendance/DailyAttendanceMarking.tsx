@@ -16,6 +16,7 @@ import { useDailyAttendanceStore, type DailyStatus } from '@/stores/daily-attend
 import { useBulkAttendanceStore } from '@/stores/bulk-attendance-store';
 import { buildBulkEntriesFromDailyMarks } from '@/lib/daily-attendance-aggregate';
 import { usePayrollStore } from '@/stores/payroll-store';
+import { isPayrollMonthFrozen } from '@/lib/payroll-cycle';
 import { format, addDays, subDays, isToday, isAfter, startOfDay } from 'date-fns';
 import { toast } from 'sonner';
 import {
@@ -36,6 +37,7 @@ interface LocalMark {
 interface DailyAttendanceMarkingProps {
   embedded?: boolean;
   branchFilter?: string;
+  readOnly?: boolean;
 }
 
 export function DailyAttendanceMarking({ embedded = false, branchFilter }: DailyAttendanceMarkingProps) {
@@ -62,17 +64,31 @@ export function DailyAttendanceMarking({ embedded = false, branchFilter }: Daily
   const isBranchLocked = !!currentUser?.branchId && currentUser?.role !== 'admin';
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
 
-  // Can only edit today and yesterday (unless admin)
-  // Daily marking has its own date logic — ignore parent readOnly
-  // Admin can edit any day; others can edit today and yesterday
+  const { periods } = usePayrollStore();
+
+  // Can only edit today and yesterday (unless admin).
+  // Frozen/approved/archived payroll months stay read-only, including history.
   const canEdit = useMemo(() => {
+    const target = (() => {
+      const month = selectedDate.getMonth() + 1;
+      const year = selectedDate.getFullYear();
+      const dateStrLocal = format(selectedDate, 'yyyy-MM-dd');
+      const period = periods.find((p) => p.month === month && p.year === year && p.cutoffDate);
+      if (period?.cutoffDate && dateStrLocal > period.cutoffDate) {
+        return {
+          month: month === 12 ? 1 : month + 1,
+          year: month === 12 ? year + 1 : year,
+        };
+      }
+      return { month, year };
+    })();
+    if (isPayrollMonthFrozen(periods, target.month, target.year)) return false;
     if (currentUser?.role === 'admin') return true;
     const today = startOfDay(new Date());
     const yesterday = startOfDay(subDays(today, 1));
     const sel = startOfDay(selectedDate);
-    // Any authenticated user (including shop users) can mark today/yesterday
     return sel >= yesterday && sel <= today;
-  }, [selectedDate, currentUser]);
+  }, [selectedDate, currentUser, periods]);
 
   // Prevent selecting future dates
   const isFutureDate = isAfter(startOfDay(selectedDate), startOfDay(new Date()));
@@ -154,9 +170,6 @@ export function DailyAttendanceMarking({ embedded = false, branchFilter }: Daily
     setHasChanges(true);
   };
 
-  // Check if this date's month has a cutoff date (from manual close OR payroll calculation)
-  const { periods } = usePayrollStore();
-  
   const getTargetMonth = (date: Date): { month: number; year: number } => {
     const month = date.getMonth() + 1;
     const year = date.getFullYear();
@@ -179,7 +192,7 @@ export function DailyAttendanceMarking({ embedded = false, branchFilter }: Daily
 
   // Save daily marks and auto-aggregate into monthly totals
   const handleSave = async () => {
-    if (!hasChanges || isSaving) return;
+    if (!canEdit || !hasChanges || isSaving) return;
     setIsSaving(true);
 
     try {
@@ -208,8 +221,23 @@ export function DailyAttendanceMarking({ embedded = false, branchFilter }: Daily
         periods
       );
 
-      if (bulkEntries.length > 0) {
-        await saveBulkEntries(bulkEntries);
+      const bulkStore = useBulkAttendanceStore.getState();
+      const safeBulkEntries = bulkEntries.filter((entry) => {
+        const existing = bulkStore.getEntryForEmployee(entry.employeeId, entry.month, entry.year);
+        if (!existing) return true;
+        const notes = existing.notes || "";
+        return notes.startsWith("Auto-aggregated");
+      });
+
+      if (safeBulkEntries.length > 0) {
+        await saveBulkEntries(safeBulkEntries);
+      }
+      if (safeBulkEntries.length < bulkEntries.length) {
+        toast.info(
+          language === "pt"
+            ? "Algumas linhas manuais de ausencias foram mantidas e nao foram substituidas pela marcacao diaria."
+            : "Some manual absence rows were kept and were not replaced by daily marking."
+        );
       }
 
       setHasChanges(false);

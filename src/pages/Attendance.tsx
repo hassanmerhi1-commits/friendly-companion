@@ -27,7 +27,14 @@ import { useBranchStore } from "@/stores/branch-store";
 import { useEmployeeStore } from "@/stores/employee-store";
 import { formatAOA } from "@/lib/angola-labor-law";
 import { ATTENDANCE_PAGE } from "@/lib/page-layout";
+import { todayLocalYmd } from "@/lib/local-date";
 import { cn } from "@/lib/utils";
+import {
+  addCalendarMonths,
+  getOpenAttendanceCycle,
+  isPayrollMonthFrozen,
+  periodSortKey,
+} from "@/lib/payroll-cycle";
 import {
   Clock,
   List,
@@ -59,11 +66,12 @@ export default function Attendance() {
   const { employees } = useEmployeeStore();
 
   const pendingAbsences = getPendingAbsences().length;
-  const todayRecords = records.filter((r) => r.date === new Date().toISOString().split("T")[0]).length;
+  const todayRecords = records.filter((r) => r.date === todayLocalYmd()).length;
 
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const [cycleReady, setCycleReady] = useState(false);
 
   const normalizedRole = currentUser?.role?.trim().toLowerCase();
   const isAdmin = normalizedRole === "admin";
@@ -90,16 +98,22 @@ export default function Attendance() {
 
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
-  const canEditPast = hasPermission("attendance.edit_past") || isAdmin;
-  const isCurrentPeriod = selectedMonth === currentMonth && selectedYear === currentYear;
+  const openCycle = useMemo(() => getOpenAttendanceCycle(periods, now), [periods]);
+  const isOpenCycle =
+    selectedMonth === openCycle.month && selectedYear === openCycle.year;
 
   const isPeriodArchived = useMemo(
-    () =>
-      periods.some(
-        (p) => p.month === selectedMonth && p.year === selectedYear && p.status === "paid"
-      ),
+    () => isPayrollMonthFrozen(periods, selectedMonth, selectedYear),
     [periods, selectedMonth, selectedYear]
   );
+
+  useEffect(() => {
+    if (cycleReady) return;
+    if (periods.length === 0) return;
+    setSelectedMonth(openCycle.month);
+    setSelectedYear(openCycle.year);
+    setCycleReady(true);
+  }, [cycleReady, periods.length, openCycle.month, openCycle.year]);
 
   const { isAttendanceClosed, closeAttendance, reopenAttendance, getAttendanceCutoff } =
     usePayrollStore();
@@ -209,17 +223,27 @@ export default function Attendance() {
   };
 
   const canGoBack = useMemo(() => {
-    if (!canEditPast) return false;
-    const minDate = new Date(currentYear, currentMonth - 1 - 3, 1);
-    const selectedDate = new Date(selectedYear, selectedMonth - 2, 1);
-    return selectedDate > minDate;
-  }, [canEditPast, selectedMonth, selectedYear, currentMonth, currentYear]);
+    const oldest = periods.reduce<{ year: number; month: number } | null>((acc, p) => {
+      if (!acc || periodSortKey(p.year, p.month) < periodSortKey(acc.year, acc.month)) {
+        return { year: p.year, month: p.month };
+      }
+      return acc;
+    }, null);
+    const fallback = addCalendarMonths(currentYear, currentMonth, -12);
+    const min = oldest ?? fallback;
+    return periodSortKey(selectedYear, selectedMonth) > periodSortKey(min.year, min.month);
+  }, [periods, selectedMonth, selectedYear, currentMonth, currentYear]);
 
-  const canGoForward = selectedMonth < currentMonth || selectedYear < currentYear;
+  const canGoForward =
+    periodSortKey(selectedYear, selectedMonth) < periodSortKey(openCycle.year, openCycle.month) ||
+    (attendanceClosed &&
+      !isPeriodArchived &&
+      selectedMonth === openCycle.month &&
+      selectedYear === openCycle.year);
 
   const navigateMonth = (direction: -1 | 1) => {
     if (direction === -1 && !canGoBack) {
-      toast.warning(pt ? "Limite máximo de 3 meses anteriores" : "Maximum 3 months back limit");
+      toast.warning(pt ? "Não há meses anteriores com histórico" : "No earlier months in history");
       return;
     }
     if (direction === 1 && !canGoForward) return;
@@ -295,31 +319,28 @@ export default function Attendance() {
           )}
 
           <div className="flex items-center gap-0.5 shrink-0 bg-muted/50 rounded-md px-1">
-            {canEditPast && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => navigateMonth(-1)}
-                disabled={!canGoBack}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => navigateMonth(-1)}
+              disabled={!canGoBack}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
             <span className="text-xs font-medium px-2 min-w-[110px] text-center">
               {monthNames[selectedMonth - 1]} {selectedYear}
+              {isOpenCycle ? (pt ? " · ciclo" : " · cycle") : ""}
             </span>
-            {canEditPast && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => navigateMonth(1)}
-                disabled={!canGoForward}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => navigateMonth(1)}
+              disabled={!canGoForward}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
           </div>
 
           {!isShopUser && <BranchAttendanceImport compact />}
@@ -389,19 +410,29 @@ export default function Attendance() {
         </div>
 
         {/* Status banners — only on non-table tabs to save vertical space */}
-        {activeTab !== "daily" && activeTab !== "bulk" && activeTab !== "clock" && activeTab !== "calendar" && activeTab !== "overtime" && activeTab !== "ot_register" && activeTab !== "records" && activeTab !== "effectiveness" && isPeriodArchived && !isCurrentPeriod && (
+        {isPeriodArchived && (
           <div className="shrink-0 flex items-center gap-2 p-2 rounded-lg bg-destructive/10 border border-destructive/20 text-xs text-destructive font-medium">
             <Lock className="h-3.5 w-3.5" />
             {t.archived}
+            {pt
+              ? " — histórico guardado. O ciclo aberto está no mês seguinte."
+              : " — history kept. The open cycle is the next month."}
           </div>
         )}
-        {activeTab !== "daily" && activeTab !== "bulk" && activeTab !== "clock" && activeTab !== "calendar" && activeTab !== "overtime" && activeTab !== "ot_register" && activeTab !== "records" && activeTab !== "effectiveness" && attendanceClosed && !isPeriodArchived && (
+        {isOpenCycle && !isPeriodArchived && (
+          <div className="shrink-0 flex items-center gap-2 p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+            {pt
+              ? "Ciclo aberto: presenças e horas extra deste mês. Meses arquivados ficam no histórico."
+              : "Open cycle: presence and overtime for this month. Archived months stay in history."}
+          </div>
+        )}
+        {attendanceClosed && !isPeriodArchived && (
           <div className="shrink-0 flex items-center gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 font-medium">
             <Lock className="h-3.5 w-3.5" />
             {t.attendanceClosedOn} {attendanceCutoff} —{" "}
             {pt
-              ? "novas marcações serão contabilizadas no próximo mês"
-              : "new marks will count for next month"}
+              ? "faltas e marcações depois desta data vão para o mês seguinte. Use a seta para a frente para ver esse mês."
+              : "absences and marks after this date go to the next month. Use the forward arrow to open that month."}
           </div>
         )}
 
@@ -544,7 +575,10 @@ export default function Attendance() {
               value="daily"
               className="absolute inset-0 mt-0 overflow-hidden flex flex-col data-[state=inactive]:hidden outline-none"
             >
-              <DailyAttendanceMarking embedded branchFilter={branchFilter} />
+              <DailyAttendanceMarking
+                embedded
+                branchFilter={branchFilter}
+              />
             </TabsContent>
 
             {!isShopUser && (
@@ -556,7 +590,7 @@ export default function Attendance() {
                   <BulkAttendanceEntry
                     month={selectedMonth}
                     year={selectedYear}
-                    readOnly={isPeriodArchived && !isCurrentPeriod}
+                    readOnly={isPeriodArchived}
                     embedded
                     branchFilter={branchFilter}
                   />
@@ -588,7 +622,9 @@ export default function Attendance() {
                   <OvertimeRegister
                     embedded
                     branchFilter={branchFilter}
-                    readOnly={isPeriodArchived && !isCurrentPeriod}
+                    readOnly={isPeriodArchived}
+                    cycleMonth={selectedMonth}
+                    cycleYear={selectedYear}
                   />
                 </TabsContent>
 

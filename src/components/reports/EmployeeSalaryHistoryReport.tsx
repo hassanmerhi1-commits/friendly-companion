@@ -5,7 +5,7 @@
  */
 
 import { useRef } from 'react';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { Button } from '@/components/ui/button';
 import { Printer, TrendingUp, TrendingDown, Calendar, DollarSign } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
@@ -30,11 +30,7 @@ export function EmployeeSalaryHistoryReport({ history, companyName, language: pr
   const language = propLang || contextLang;
   const displayCompanyName = companyName || 'PayrollAO';
   
-  const handlePrint = useReactToPrint({
-    // @ts-ignore - react-to-print types
-    contentRef: printRef,
-    documentTitle: `Salary-History-${history.employeeName.replace(/\s+/g, '-')}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Salary-History-${history.employeeName.replace(/\s+/g, '-')}`); };
   
   const monthNames = language === 'pt' ? MONTH_NAMES_PT : MONTH_NAMES_EN;
   

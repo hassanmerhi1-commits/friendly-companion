@@ -47,13 +47,15 @@ const Index = () => {
     if (!canViewPayroll) return null;
     const now = new Date();
     const thisMonth = periods.find((p) => p.year === now.getFullYear() && p.month === now.getMonth() + 1);
-    if (thisMonth) return thisMonth;
+    const thisMonthHasEntries = !!thisMonth && entries.some((e) => e.payrollPeriodId === thisMonth.id);
+    if (thisMonth && thisMonthHasEntries) return thisMonth;
     return (
       periods.find((p) => p.status === 'calculated' || p.status === 'draft' || p.status === 'approved') ||
+      thisMonth ||
       periods[periods.length - 1] ||
       null
     );
-  }, [canViewPayroll, periods]);
+  }, [canViewPayroll, periods, entries]);
 
   const regularEmployeeIdSet = useMemo(
     () => new Set(regularActiveEmployees.map((e) => e.id)),

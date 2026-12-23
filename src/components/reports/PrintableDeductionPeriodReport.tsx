@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Printer, FileDown } from 'lucide-react';
 import { toast } from 'sonner';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import { exportDeductionPeriodToXlsx } from '@/lib/export-utils';
 import { getDeductionTypeLabel } from '@/stores/deduction-store';
@@ -147,10 +147,7 @@ export const PrintableDeductionPeriodReport: React.FC<PrintableDeductionPeriodRe
     return map;
   }, [logs]);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Descontos-Periodo-${dateFrom}-${dateTo}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Descontos-Periodo-${dateFrom}-${dateTo}`); };
 
   const allRows = useMemo(
     () =>

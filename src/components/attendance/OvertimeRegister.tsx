@@ -13,6 +13,8 @@ import { useEmployeeStore } from '@/stores/employee-store';
 import { useBranchStore } from '@/stores/branch-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useOvertimeRegisterStore } from '@/stores/overtime-register-store';
+import { usePayrollStore } from '@/stores/payroll-store';
+import { isPayrollMonthFrozen } from '@/lib/payroll-cycle';
 import { LABOR_LAW, calculateHourlyRate, calculateOvertime, formatAOA } from '@/lib/angola-labor-law';
 import {
   AttendanceTablePanel,
@@ -34,6 +36,8 @@ interface Props {
   embedded?: boolean;
   branchFilter?: string;
   readOnly?: boolean;
+  cycleMonth?: number;
+  cycleYear?: number;
 }
 
 function emptyLocalOt(): LocalOt {
@@ -66,12 +70,19 @@ function buildLocalFromStore(
   return next;
 }
 
-export function OvertimeRegister({ embedded: _embedded = false, branchFilter, readOnly = false }: Props) {
+export function OvertimeRegister({
+  embedded: _embedded = false,
+  branchFilter,
+  readOnly = false,
+  cycleMonth,
+  cycleYear,
+}: Props) {
   const { language } = useLanguage();
   const pt = language === 'pt';
   const { employees } = useEmployeeStore();
   const { getActiveBranches, getBranch } = useBranchStore();
   const { currentUser } = useAuthStore();
+  const { periods } = usePayrollStore();
   const {
     entries,
     isLoaded,
@@ -96,17 +107,32 @@ export function OvertimeRegister({ embedded: _embedded = false, branchFilter, re
   const isBranchLocked = !!currentUser?.branchId && currentUser?.role !== 'admin';
   const isAdmin = currentUser?.role?.trim().toLowerCase() === 'admin';
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
-  const month = selectedDate.getMonth() + 1;
-  const year = selectedDate.getFullYear();
+  const month = cycleMonth ?? selectedDate.getMonth() + 1;
+  const year = cycleYear ?? selectedDate.getFullYear();
+
+  useEffect(() => {
+    if (!cycleMonth || !cycleYear) return;
+    const period = periods.find((p) => p.month === cycleMonth && p.year === cycleYear);
+    if (period?.status === 'approved' || period?.status === 'paid') {
+      const cutoff = period.cutoffDate;
+      if (cutoff) {
+        const [y, m, d] = cutoff.split('-').map(Number);
+        setSelectedDate(new Date(y, m - 1, d));
+      } else {
+        setSelectedDate(new Date(cycleYear, cycleMonth, 0));
+      }
+    }
+  }, [cycleMonth, cycleYear, periods]);
 
   const canEdit = useMemo(() => {
     if (readOnly) return false;
+    if (isPayrollMonthFrozen(periods, month, year)) return false;
     if (isAdmin) return true;
     const today = startOfDay(new Date());
     const yesterday = startOfDay(subDays(today, 1));
     const sel = startOfDay(selectedDate);
     return sel >= yesterday && sel <= today;
-  }, [selectedDate, isAdmin, readOnly]);
+  }, [selectedDate, isAdmin, readOnly, periods, month, year]);
 
   const isFuture = isAfter(startOfDay(selectedDate), startOfDay(new Date()));
 
@@ -377,7 +403,7 @@ export function OvertimeRegister({ embedded: _embedded = false, branchFilter, re
               const hn = parseFloat(row.hoursNormal) || 0;
               const hy = parseFloat(row.hoursNight) || 0;
               const hh = parseFloat(row.hoursHoliday) || 0;
-              const monthSum = getHoursForEmployeePeriod(emp.id, month, year);
+              const monthSum = getHoursForEmployeePeriod(emp.id, month, year, periods);
               // Month total display should reflect unsaved edits for selected day
               const existingDay = getEntryForEmployeeDate(emp.id, dateStr);
               const oldDay =

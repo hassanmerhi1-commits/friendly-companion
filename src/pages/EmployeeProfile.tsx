@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { TopNavLayout } from '@/components/layout/TopNavLayout';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -62,21 +62,7 @@ const EmployeeProfile = () => {
   const [cardDialogOpen, setCardDialogOpen] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: cardRef,
-    documentTitle: employee
-      ? `Cartao-${employee.firstName}-${employee.lastName}`
-      : 'Cartao-Funcionario',
-    onBeforePrint: async () => {
-      if (employee && !employee.photoUrl) {
-        toast.warning(
-          language === 'pt'
-            ? 'Este funcionário não tem foto no dossier.'
-            : 'This employee has no photo on file.'
-        );
-      }
-    },
-  });
+  const handlePrint = () => { void printElement(cardRef.current, employee ? `Cartao-${employee.firstName}-${employee.lastName}` : "Cartao"); };
 
   const handleEdit = () => {
     if (!canEdit) {

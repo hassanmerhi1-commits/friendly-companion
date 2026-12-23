@@ -44,7 +44,7 @@ const PayrollHistory = () => {
   const archivedPeriods = useMemo(
     () =>
       periods
-        .filter((p) => p.status === "paid")
+        .filter((p) => p.status === "paid" || p.status === "approved")
         .sort((a, b) => (a.year !== b.year ? b.year - a.year : b.month - a.month)),
     [periods]
   );
@@ -349,8 +349,8 @@ const PayrollHistory = () => {
             <p className="text-xs mt-1 max-w-sm text-center px-4">
               {archivedPeriods.length === 0
                 ? pt
-                  ? "Períodos pagos/arquivados na Folha aparecem aqui."
-                  : "Paid/archived payroll periods appear here."
+                  ? "Períodos aprovados ou pagos na Folha aparecem aqui."
+                  : "Approved or paid payroll periods appear here."
                 : monthsInYear.length === 0
                   ? pt
                     ? "Escolha outro ano ou feche um período na Folha."

@@ -67,6 +67,7 @@ export type Permission =
   | 'hr.edit'
   | 'hr.delete'
   | 'hr.termination'
+  | 'hr.termination_approve'
   | 'hr.disciplinary'
   | 'hr.adjustments'
   | 'hr.history'
@@ -132,6 +133,7 @@ export function expandLegacyPermissions(perms: Permission[]): Permission[] {
     if (set.has('hr.view')) add(...HR_INNER_TABS);
     if (set.has('settings.view')) add(...SETTINGS_INNER_SAFE);
     if (set.has('reports.view')) add(...REPORTS_INNER);
+    if (set.has('hr.edit') && set.has('hr.termination')) add('hr.termination_approve');
   } else {
     // Partial/new lists: only ADD missing gaps — never remove grants.
     // Critical: settings.view must keep Empresa (company name/logo) reachable after 1.0.96.
@@ -143,6 +145,8 @@ export function expandLegacyPermissions(perms: Permission[]): Permission[] {
         add('settings.company');
       }
     }
+    // Users who can open and edit Rescisao can approve, unless the list already withholds it by lacking hr.edit.
+    if (set.has('hr.termination') && set.has('hr.edit')) add('hr.termination_approve');
   }
 
   return [...set];
@@ -259,6 +263,7 @@ export const PERMISSION_CATEGORIES: Record<string, PermissionCategoryDef> = {
       { key: 'hr.edit', labelPt: 'Editar', labelEn: 'Edit' },
       { key: 'hr.delete', labelPt: 'Eliminar', labelEn: 'Delete' },
       { key: 'hr.termination', labelPt: 'Separador Rescisao', labelEn: 'Termination tab' },
+      { key: 'hr.termination_approve', labelPt: 'Aprovar rescisao', labelEn: 'Approve termination' },
       { key: 'hr.disciplinary', labelPt: 'Separador Disciplinar', labelEn: 'Disciplinary tab' },
       { key: 'hr.adjustments', labelPt: 'Separador Ajustes', labelEn: 'Adjustments tab' },
       { key: 'hr.history', labelPt: 'Separador Historico', labelEn: 'History tab' },
@@ -336,8 +341,8 @@ export function getAllPermissions(): Permission[] {
 
 export const rolePermissions: Record<UserRole, Permission[]> = {
   admin: getAllPermissions(),
-  manager: ['dashboard.view', 'employees.view', 'employees.create', 'employees.edit', 'employees.tab_overview', 'employees.tab_folha', 'employees.tab_attendance', 'employees.tab_financeiro', 'employees.tab_rh', 'employees.tab_auditoria', 'cards.view', 'payroll.view', 'payroll.history', 'payroll.calculate', 'payroll.approve', 'payroll.export', 'taxsim.view', 'deductions.view', 'deductions.create', 'deductions.edit', 'deductions.advance_tab', 'deductions.advance_request', 'deductions.advance_approve', 'branches.view', 'attendance.view', 'attendance.create', 'attendance.edit', 'attendance.daily', 'attendance.bulk', 'attendance.clock', 'attendance.records', 'attendance.overtime', 'attendance.calendar', 'attendance.effectiveness', 'hr.view', 'hr.create', 'hr.edit', 'hr.termination', 'hr.disciplinary', 'hr.adjustments', 'hr.history', 'hr.comparison', 'hr.transfer', 'loans.view', 'loans.create', 'loans.edit', 'holidays.view', 'holidays.create', 'holidays.edit', 'reports.view', 'reports.export', 'reports.fiscal', 'reports.payroll', 'reports.hr', 'reports.attendance', 'reports.annual', 'reports.holiday_plan', 'documents.view', 'documents.create', 'laborlaw.view', 'settings.view', 'settings.company', 'settings.payments', 'settings.tax', 'settings.irt', 'settings.notifications', 'settings.assistant', 'settings.updates', 'settings.province', 'settings.network', 'settings.database', 'settings.backup_json', 'settings.backup_sqlite'],
-  hr: ['dashboard.view', 'employees.view', 'employees.create', 'employees.edit', 'employees.tab_overview', 'employees.tab_folha', 'employees.tab_attendance', 'employees.tab_financeiro', 'employees.tab_rh', 'employees.tab_auditoria', 'cards.view', 'payroll.view', 'payroll.history', 'deductions.view', 'deductions.create', 'deductions.advance_tab', 'deductions.advance_request', 'branches.view', 'attendance.view', 'attendance.create', 'attendance.edit', 'attendance.daily', 'attendance.bulk', 'attendance.clock', 'attendance.records', 'attendance.overtime', 'attendance.calendar', 'attendance.effectiveness', 'hr.view', 'hr.create', 'hr.edit', 'hr.termination', 'hr.disciplinary', 'hr.adjustments', 'hr.history', 'hr.comparison', 'hr.transfer', 'loans.view', 'loans.create', 'holidays.view', 'holidays.create', 'holidays.edit', 'reports.view', 'reports.hr', 'reports.attendance', 'reports.holiday_plan', 'documents.view', 'documents.create', 'laborlaw.view'],
+  manager: ['dashboard.view', 'employees.view', 'employees.create', 'employees.edit', 'employees.tab_overview', 'employees.tab_folha', 'employees.tab_attendance', 'employees.tab_financeiro', 'employees.tab_rh', 'employees.tab_auditoria', 'cards.view', 'payroll.view', 'payroll.history', 'payroll.calculate', 'payroll.approve', 'payroll.export', 'taxsim.view', 'deductions.view', 'deductions.create', 'deductions.edit', 'deductions.advance_tab', 'deductions.advance_request', 'deductions.advance_approve', 'branches.view', 'attendance.view', 'attendance.create', 'attendance.edit', 'attendance.daily', 'attendance.bulk', 'attendance.clock', 'attendance.records', 'attendance.overtime', 'attendance.calendar', 'attendance.effectiveness', 'hr.view', 'hr.create', 'hr.edit', 'hr.termination', 'hr.termination_approve', 'hr.disciplinary', 'hr.adjustments', 'hr.history', 'hr.comparison', 'hr.transfer', 'loans.view', 'loans.create', 'loans.edit', 'holidays.view', 'holidays.create', 'holidays.edit', 'reports.view', 'reports.export', 'reports.fiscal', 'reports.payroll', 'reports.hr', 'reports.attendance', 'reports.annual', 'reports.holiday_plan', 'documents.view', 'documents.create', 'laborlaw.view', 'settings.view', 'settings.company', 'settings.payments', 'settings.tax', 'settings.irt', 'settings.notifications', 'settings.assistant', 'settings.updates', 'settings.province', 'settings.network', 'settings.database', 'settings.backup_json', 'settings.backup_sqlite'],
+  hr: ['dashboard.view', 'employees.view', 'employees.create', 'employees.edit', 'employees.tab_overview', 'employees.tab_folha', 'employees.tab_attendance', 'employees.tab_financeiro', 'employees.tab_rh', 'employees.tab_auditoria', 'cards.view', 'payroll.view', 'payroll.history', 'deductions.view', 'deductions.create', 'deductions.advance_tab', 'deductions.advance_request', 'branches.view', 'attendance.view', 'attendance.create', 'attendance.edit', 'attendance.daily', 'attendance.bulk', 'attendance.clock', 'attendance.records', 'attendance.overtime', 'attendance.calendar', 'attendance.effectiveness', 'hr.view', 'hr.create', 'hr.edit', 'hr.termination', 'hr.termination_approve', 'hr.disciplinary', 'hr.adjustments', 'hr.history', 'hr.comparison', 'hr.transfer', 'loans.view', 'loans.create', 'holidays.view', 'holidays.create', 'holidays.edit', 'reports.view', 'reports.hr', 'reports.attendance', 'reports.holiday_plan', 'documents.view', 'documents.create', 'laborlaw.view'],
   accountant: ['dashboard.view', 'employees.view', 'employees.tab_overview', 'employees.tab_folha', 'employees.tab_financeiro', 'payroll.view', 'payroll.history', 'payroll.calculate', 'payroll.export', 'taxsim.view', 'deductions.view', 'deductions.create', 'deductions.edit', 'deductions.advance_tab', 'deductions.advance_request', 'deductions.advance_approve', 'attendance.view', 'attendance.effectiveness', 'loans.view', 'loans.create', 'loans.edit', 'reports.view', 'reports.export', 'reports.fiscal', 'reports.payroll', 'reports.annual', 'laborlaw.view'],
   viewer: ['dashboard.view', 'employees.view', 'employees.tab_overview', 'cards.view', 'payroll.view', 'payroll.history', 'deductions.view', 'deductions.advance_tab', 'branches.view', 'attendance.view', 'attendance.daily', 'attendance.records', 'attendance.calendar', 'attendance.effectiveness', 'hr.view', 'hr.history', 'hr.comparison', 'loans.view', 'holidays.view', 'reports.view', 'reports.fiscal', 'reports.payroll', 'reports.hr', 'reports.attendance', 'reports.annual', 'laborlaw.view'],
 };

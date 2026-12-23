@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TopNavLayout } from '@/components/layout/TopNavLayout';
 import { Button } from '@/components/ui/button';
@@ -41,10 +41,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { QRCodeSVG } from 'qrcode.react';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { useAuthStore } from '@/stores/auth-store';
 import type { Branch } from '@/types/branch';
 import { buildBranchAttendanceQrUrl } from '@/lib/branch-attendance-url';
+import { hashBranchPin } from '@/lib/branch-pin';
 import { ATTENDANCE_PAGE } from '@/lib/page-layout';
 import {
   ATTENDANCE_TH,
@@ -70,13 +71,25 @@ export default function Branches() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [qrBranch, setQrBranch] = useState<Branch | null>(null);
+  const [qrUrl, setQrUrl] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Branch | null>(null);
   const qrPrintRef = useRef<HTMLDivElement>(null);
 
-  const handleQrPrint = useReactToPrint({
-    contentRef: qrPrintRef,
-    documentTitle: qrBranch ? `QR-${qrBranch.code}` : 'branch-qr',
-  });
+  useEffect(() => {
+    let cancelled = false;
+    if (!qrBranch) {
+      setQrUrl('');
+      return;
+    }
+    void getAttendanceUrl(qrBranch).then((url) => {
+      if (!cancelled) setQrUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [qrBranch, employees]);
+
+  const handleQrPrint = () => { void printElement(qrPrintRef.current, qrBranch ? `QR-${qrBranch.code}` : 'branch-qr'); };
 
   const activeBranches = useMemo(() => branches.filter((b) => b.isActive), [branches]);
 
@@ -132,7 +145,7 @@ export default function Branches() {
     [filteredBranches, employeeCountByBranch]
   );
 
-  const getAttendanceUrl = (branch: Branch) => {
+  const getAttendanceUrl = async (branch: Branch) => {
     const branchEmployees = employees
       .filter((e) => e.branchId === branch.id && e.status === 'active')
       .map((e) => ({
@@ -143,7 +156,12 @@ export default function Branches() {
       }));
 
     return buildBranchAttendanceQrUrl({
-      b: { i: branch.id, n: branch.name, c: branch.code, p: branch.pin || '' },
+      b: {
+        i: branch.id,
+        n: branch.name,
+        c: branch.code,
+        h: branch.pin ? await hashBranchPin(branch.pin) : '',
+      },
       e: branchEmployees,
     });
   };
@@ -179,8 +197,8 @@ export default function Branches() {
     noDelete: pt ? 'Sem permissão para eliminar filiais' : 'No permission to delete branches',
     qrTitle: pt ? 'QR Presenças' : 'Attendance QR',
     qrDesc: pt
-      ? 'Digitalize para abrir a página de presenças no telemóvel'
-      : 'Scan to open attendance page on phone',
+      ? 'Digitalize para abrir as presenças. O PIN é pedido no telemóvel e não vai no QR.'
+      : 'Scan to open attendance. The PIN is typed on the phone and is not stored in the QR.',
     copyLink: pt ? 'Copiar link' : 'Copy link',
     linkCopied: pt ? 'Link copiado!' : 'Link copied!',
     printQr: pt ? 'Imprimir QR' : 'Print QR',
@@ -218,7 +236,7 @@ export default function Branches() {
     setDeleteTarget(null);
   };
 
-  const handleExportBranchPackage = (branch: Branch) => {
+  const handleExportBranchPackage = async (branch: Branch) => {
     const branchEmployees = employees
       .filter((e) => e.branchId === branch.id && e.status === 'active')
       .map((e) => ({
@@ -232,7 +250,7 @@ export default function Branches() {
 
     const pkg = {
       type: 'branch_package',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       branch: {
         id: branch.id,
@@ -240,7 +258,7 @@ export default function Branches() {
         code: branch.code,
         province: branch.province,
         city: branch.city,
-        pin: branch.pin,
+        pinHash: branch.pin ? await hashBranchPin(branch.pin) : '',
       },
       employees: branchEmployees,
     };
@@ -528,7 +546,7 @@ export default function Branches() {
             </DialogHeader>
             <div className="flex flex-col items-center gap-3 py-2">
               <div className="bg-white p-4 rounded-xl border">
-                {qrBranch && <QRCodeSVG value={getAttendanceUrl(qrBranch)} size={220} level="L" />}
+                {qrUrl && <QRCodeSVG value={qrUrl} size={220} level="L" />}
               </div>
               <p className="text-xs text-muted-foreground text-center">
                 {employeeCountByBranch.get(qrBranch?.id || '') || 0} {t.employees}
@@ -539,8 +557,8 @@ export default function Branches() {
                   size="sm"
                   className="gap-1.5 text-xs"
                   onClick={() => {
-                    if (qrBranch) {
-                      navigator.clipboard.writeText(getAttendanceUrl(qrBranch));
+                    if (qrUrl) {
+                      navigator.clipboard.writeText(qrUrl);
                       toast.success(t.linkCopied);
                     }
                   }}
@@ -565,7 +583,7 @@ export default function Branches() {
                 <h1 className="text-xl font-bold mb-1">{qrBranch.name}</h1>
                 <p className="text-sm text-gray-600 mb-4">{qrBranch.code} — {t.qrTitle}</p>
                 <div className="inline-block p-4 border rounded-lg">
-                  <QRCodeSVG value={getAttendanceUrl(qrBranch)} size={280} level="L" />
+                  {qrUrl && <QRCodeSVG value={qrUrl} size={280} level="L" />}
                 </div>
                 <p className="text-xs mt-4 text-gray-500">{t.qrDesc}</p>
               </>

@@ -13,13 +13,15 @@ import {
   useBulkAttendanceStore,
 } from '@/stores/bulk-attendance-store';
 import { useDailyAttendanceStore } from '@/stores/daily-attendance-store';
+import { useOvertimeRegisterStore } from '@/stores/overtime-register-store';
 import { buildBulkEntriesForPayrollMonth } from '@/lib/daily-attendance-aggregate';
 import { netAfterExtraDeductions, clampNetSalary } from '@/lib/payroll-payout';
 import {
   allocateOneOffDebtDiscount,
   getDeductionsEligibleForOneOffDebt,
 } from '@/lib/one-off-debt-discount';
-import { getCalendarMonthBounds } from '@/lib/local-date';
+import { getCalendarMonthBounds, todayLocalYmd } from '@/lib/local-date';
+import { addCalendarMonths } from '@/lib/payroll-cycle';
 import { liveGetAll, liveInsert, liveUpdate, liveDelete, onTableSync, onDataChange } from '@/lib/db-live';
 import { useEmployeeStore } from '@/stores/employee-store';
 import { useAbsenceStore } from '@/stores/absence-store';
@@ -455,6 +457,16 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
         return;
       }
 
+      // Always read the latest presence and overtime from DB before rebuilding the folha.
+      if (bulkAttendanceStore?.loadEntries) {
+        await bulkAttendanceStore.loadEntries();
+      } else {
+        await useBulkAttendanceStore.getState().loadEntries();
+      }
+      if (overtimeRegisterStore?.loadEntries) {
+        await overtimeRegisterStore.loadEntries();
+      }
+
       // Recalculate must not leave stale is_applied links from a prior draft/calculated run.
       if (
         deductionStore &&
@@ -542,7 +554,9 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
           let delayDeduction = 0;
           
           if (bulkAttendanceStore) {
-            const bulkEntry = bulkAttendanceStore.getEntryForEmployee(emp.id, period.month, period.year);
+            const bulkEntry = useBulkAttendanceStore
+              .getState()
+              .getEntryForEmployee(emp.id, period.month, period.year);
             if (bulkEntry) {
               // absenceDays = Faltas Injust. only; justifiedAbsenceDays are recorded but never deducted.
               // Do NOT subtract justified from absenceDays (that zeroed the Faltas column on Calcular).
@@ -598,11 +612,12 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
           let overtimeHoursNormal = 0;
           let overtimeHoursNight = 0;
           let overtimeHoursHoliday = 0;
-          if (overtimeRegisterStore?.getHoursForEmployeePeriod) {
-            const ot = overtimeRegisterStore.getHoursForEmployeePeriod(
+          if (overtimeRegisterStore?.getHoursForEmployeePeriod || overtimeRegisterStore?.loadEntries) {
+            const ot = useOvertimeRegisterStore.getState().getHoursForEmployeePeriod(
               emp.id,
               period.month,
-              period.year
+              period.year,
+              get().periods
             );
             overtimeHoursNormal = ot?.hoursNormal || 0;
             overtimeHoursNight = ot?.hoursNight || 0;
@@ -952,7 +967,6 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
         );
         const now = new Date().toISOString();
         const currentPeriod = get().getPeriod(periodId);
-        const cutoffDate = currentPeriod?.cutoffDate || new Date().toISOString().split('T')[0];
 
         if (currentPeriod?.status === 'approved') {
           await liveUpdate('payroll_periods', periodId, {
@@ -961,7 +975,6 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
             total_deductions: totals.totalDeductions,
             total_employer_costs: totals.totalEmployerCosts,
             status: 'approved',
-            cutoff_date: cutoffDate,
             processed_at: now,
             updated_at: now,
           });
@@ -1195,8 +1208,8 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
 
       for (const entry of entries) {
         const period = get().getPeriod(entry.payrollPeriodId);
-        // Only recalculate draft periods (not approved or paid)
-        if (period && period.status === 'draft') {
+        // Recalculate open periods only. Approved and paid stay frozen.
+        if (period && (period.status === 'draft' || period.status === 'calculated')) {
           const emp = entry.employee || useEmployeeStore.getState().employees.find(e => e.id === entry.employeeId);
           const payrollResult = calculatePayroll({
             baseSalary: entry.baseSalary,
@@ -1229,9 +1242,9 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
         }
       }
 
-      // Recalculate all draft periods totals
-      const draftPeriods = get().periods.filter(p => p.status === 'draft');
-      for (const period of draftPeriods) {
+      // Refresh totals for open periods. Approved and paid stay frozen.
+      const openPeriods = get().periods.filter(p => p.status === 'draft' || p.status === 'calculated');
+      for (const period of openPeriods) {
         await get().calculatePeriod(period.id);
       }
 
@@ -1310,8 +1323,8 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
       const now = new Date().toISOString();
       const period = get().getPeriod(periodId);
       if (!period) throw new Error('Payroll period not found');
-      // Preserve existing cutoff if attendance was manually closed; otherwise set one now
-      const cutoffDate = period.cutoffDate || new Date().toISOString().split('T')[0];
+      // Recalculate never invents or moves the attendance cutoff.
+      // Only the explicit Close action sets that date.
       await liveUpdate('payroll_periods', periodId, {
         total_gross: totals.totalGross,
         total_net: totals.totalNet,
@@ -1319,15 +1332,9 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
         total_employer_costs: totals.totalEmployerCosts,
         status: 'calculated',
         processed_at: now,
-        cutoff_date: cutoffDate,
         updated_at: now,
       });
       await get().loadPayroll();
-      await rebuildDailyAttendanceAfterCutoffChange(
-        period.month,
-        period.year,
-        get().periods
-      );
     },
 
     approvePeriod: async (periodId) => {
@@ -1338,12 +1345,11 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
     reopenPeriod: async (periodId) => {
       const now = new Date().toISOString();
       // Reopen for edits; user must approve again afterwards.
-      // Clear cutoff date so attendance can be re-aggregated for this month
+      // Keep the attendance cutoff. Recalculate must not pull days after the close back into this month.
       await liveUpdate('payroll_periods', periodId, {
         status: 'calculated',
         approved_at: null,
         paid_at: null,
-        cutoff_date: null,
         updated_at: now,
       });
 
@@ -1369,7 +1375,7 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
         console.log('[Attendance Close] Created new period');
       }
       
-      const cutoffDate = cutoffDateOverride || new Date().toISOString().split('T')[0];
+      const cutoffDate = cutoffDateOverride || todayLocalYmd();
       const now = new Date().toISOString();
       console.log('[Attendance Close] Setting cutoff_date:', cutoffDate);
       const updateResult = await liveUpdate('payroll_periods', periodId, {
@@ -1428,7 +1434,7 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
 
       const now = new Date().toISOString();
       let archivedDeductions = 0;
-      let archivedAbsences = 0;
+      const archivedAbsences = 0;
       let installmentsCarried = 0;
 
       // 1. Get all deductions applied to this period and update their installment tracking
@@ -1473,18 +1479,9 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
         }
       }
 
-      // 2. Delete absences that were applied in this period's date range
-      const periodStart = new Date(period.startDate);
-      const periodEnd = new Date(period.endDate);
-      const allAbsences = absenceStore.getAbsencesByPeriod(period.startDate, period.endDate);
-      
-      for (const absence of allAbsences) {
-        // Only delete unjustified/rejected absences (the ones that affect salary)
-        if (absence.status === 'unjustified' || absence.status === 'rejected') {
-          await absenceStore.deleteAbsence(absence.id);
-          archivedAbsences++;
-        }
-      }
+      // 2. Keep presence, overtime, daily marks and absences as history.
+      // Archive freezes the month; it never deletes those rows.
+      void absenceStore;
 
       // 3. Mark period as paid/archived
       await liveUpdate('payroll_periods', periodId, { 
@@ -1492,6 +1489,15 @@ export const usePayrollStore = create<PayrollState>()((set, get) => ({
         paid_at: now, 
         updated_at: now 
       });
+
+      // 4. Open the next payroll month so presence/OT can start from zero.
+      const following = addCalendarMonths(period.year, period.month, 1);
+      const nextExists = get().periods.some(
+        (p) => p.year === following.year && p.month === following.month
+      );
+      if (!nextExists) {
+        await get().createPeriod(following.year, following.month);
+      }
 
       // Reload data
       await get().loadPayroll();

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { FileText } from 'lucide-react';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { useLanguage } from '@/lib/i18n';
 import { useSettingsStore } from '@/stores/settings-store';
 import { formatAOA } from '@/lib/angola-labor-law';
@@ -21,9 +21,7 @@ export function PayslipPDF({ employee, entry, periodMonth, periodYear }: Payslip
   const { settings } = useSettingsStore();
   const payslipRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: payslipRef,
-  });
+  const handlePrint = () => { void printElement(payslipRef.current, "Recibo"); };
 
   const monthNames = language === 'pt'
     ? ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']

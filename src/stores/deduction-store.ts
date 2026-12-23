@@ -158,6 +158,44 @@ export async function getDeductionAppliedAmount(periodId: string, deductionId: s
   return total > BALANCE_EPSILON ? total : undefined;
 }
 
+/** Undo the installment credit written when this period was approved. */
+export async function reverseApprovedPeriodDeductions(periodId: string) {
+  const store = useDeductionStore.getState();
+  const entryRows = await liveGetAll<any>('payroll_entries');
+  const amounts = new Map<string, number>();
+
+  for (const entry of entryRows) {
+    const rowPeriodId = entry.period_id || entry.payroll_period_id;
+    if (rowPeriodId !== periodId) continue;
+    for (const detail of parseDeductionDetails(entry.deduction_details)) {
+      const deductionId = detail.deductionId || (detail as { deduction_id?: string; id?: string }).deduction_id || (detail as { id?: string }).id;
+      const amount = Number(detail.amount || 0);
+      if (!deductionId || amount <= BALANCE_EPSILON) continue;
+      amounts.set(deductionId, (amounts.get(deductionId) || 0) + amount);
+    }
+  }
+
+  if (amounts.size === 0) return;
+
+  for (const [deductionId, paidAmount] of amounts) {
+    const deduction = store.deductions.find((d) => d.id === deductionId);
+    if (!deduction) continue;
+    const restoredRemaining = Math.min(
+      Math.max(0, deduction.totalAmount),
+      Math.max(0, deduction.remainingAmount) + paidAmount
+    );
+    await store.updateDeduction(deductionId, {
+      remainingAmount: restoredRemaining,
+      installmentsPaid: Math.max(0, (deduction.installmentsPaid || 0) - 1),
+      isFullyPaid: false,
+      isApplied: false,
+      payrollPeriodId: undefined,
+    });
+  }
+
+  console.log(`[Deductions] Reversed ${amounts.size} installment credit(s) for period ${periodId}`);
+}
+
 /** After payroll approval: count installments and release deductions for the next period. */
 export async function finalizeApprovedPeriodDeductions(periodId: string) {
   const store = useDeductionStore.getState();

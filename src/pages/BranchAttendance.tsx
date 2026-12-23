@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { useLanguage } from '@/lib/i18n';
 import { Check, X, Download, Send, ArrowLeft, Lock, Building2, Calendar, Users, Loader2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
+import { branchPinMatches } from '@/lib/branch-pin';
 
 interface AttendanceEntry {
   employeeId: string;
@@ -26,7 +27,7 @@ export interface BranchAttendanceData {
 
 // Decoded from QR URL
 interface QRData {
-  b: { i: string; n: string; c: string; p: string };
+  b: { i: string; n: string; c: string; p?: string; h?: string };
   e: Array<{ i: string; f: string; l: string; n: string }>;
 }
 
@@ -39,7 +40,8 @@ interface BranchPackage {
     code: string;
     province: string;
     city: string;
-    pin: string;
+    pin?: string;
+    pinHash?: string;
   };
   employees: Array<{
     id: string;
@@ -93,7 +95,7 @@ export default function BranchAttendance() {
 
   // Build branch list from QR data or imported package (NO database needed)
   const activeBranches = useMemo(() => {
-    const result: Array<{ id: string; name: string; code: string; pin: string; city?: string }> = [];
+    const result: Array<{ id: string; name: string; code: string; pin?: string; pinHash?: string; city?: string }> = [];
     
     // QR data takes priority
     if (qrData?.b) {
@@ -102,6 +104,7 @@ export default function BranchAttendance() {
         name: qrData.b.n,
         code: qrData.b.c,
         pin: qrData.b.p,
+        pinHash: qrData.b.h,
       });
     }
     
@@ -112,6 +115,7 @@ export default function BranchAttendance() {
         name: importedPackage.branch.name,
         code: importedPackage.branch.code,
         pin: importedPackage.branch.pin,
+        pinHash: importedPackage.branch.pinHash,
         city: importedPackage.branch.city,
       });
     }
@@ -208,12 +212,12 @@ export default function BranchAttendance() {
     employees: language === 'pt' ? 'funcionários' : 'employees',
   };
 
-  const handlePinSubmit = () => {
+  const handlePinSubmit = async () => {
     if (!selectedBranchId) return;
     const branch = activeBranches.find(b => b.id === selectedBranchId);
-    if (!branch || !branch.pin) return;
+    if (!branch || (!branch.pin && !branch.pinHash)) return;
 
-    if (pinInput === branch.pin) {
+    if (await branchPinMatches(pinInput, branch.pin, branch.pinHash)) {
       setPinError('');
       const initialEntries: AttendanceEntry[] = branchEmployees.map(emp => ({
         employeeId: emp.id,

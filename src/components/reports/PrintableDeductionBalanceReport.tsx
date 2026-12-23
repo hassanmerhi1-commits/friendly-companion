@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label';
 import { Printer, FileDown } from 'lucide-react';
 import { toast } from 'sonner';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import { exportDeductionBalanceToXlsx } from '@/lib/export-utils';
 import { getDeductionTypeLabel } from '@/stores/deduction-store';
@@ -145,10 +145,7 @@ export const PrintableDeductionBalanceReport: React.FC<PrintableDeductionBalance
   const isPt = language === 'pt';
   const [motiveFilter, setMotiveFilter] = useState<string>('all');
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Relatorio-Descontos-${new Date().toISOString().split('T')[0]}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Relatorio-Descontos-${new Date().toISOString().split('T')[0]}`); };
 
   const allRows = useMemo(
     () => buildRows(employees, deductions, loans, branches, branch, language),

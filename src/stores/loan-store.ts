@@ -143,6 +143,22 @@ export const useLoanStore = create<LoanState>()((set, get) => ({
     if (!success) {
       return { success: false, error: 'Erro ao guardar empréstimo' };
     }
+
+    try {
+      const { useDeductionStore } = await import('@/stores/deduction-store');
+      await useDeductionStore.getState().addDeduction({
+        employeeId: loan.employeeId,
+        type: loan.type === 'advance' ? 'salary_advance' : 'loan',
+        description: loan.reason || (loan.type === 'advance' ? 'Adiantamento' : 'Empréstimo'),
+        totalAmount: loan.amount,
+        monthlyAmount: loan.monthlyDeduction || loan.amount,
+        date: (loan.startDate || now).slice(0, 10),
+        installments: loan.installments || 1,
+        schedulingMode: 'parallel',
+      });
+    } catch (error) {
+      console.error('[Loans] Could not create matching payroll deduction:', error);
+    }
     
     set(state => ({
       loans: [...state.loans, loan],

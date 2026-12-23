@@ -5,7 +5,7 @@
  */
 
 import { useRef } from 'react';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { Button } from '@/components/ui/button';
 import { Printer, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
@@ -25,11 +25,7 @@ export function SalaryComparisonReport({ comparisons, companyName, year, languag
   const language = propLang || contextLang;
   const displayCompanyName = companyName || 'PayrollAO';
   
-  const handlePrint = useReactToPrint({
-    // @ts-ignore
-    contentRef: printRef,
-    documentTitle: `Salary-Comparison-${new Date().getFullYear()}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Salary-Comparison-${new Date().getFullYear()}`); };
   
   // Get all unique years
   const allYears = [...new Set(comparisons.flatMap(c => c.years.map(y => y.year)))].sort();

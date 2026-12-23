@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import type { PayrollEntry } from '@/types/payroll';
 import type { Branch } from '@/types/branch';
@@ -31,10 +31,7 @@ export const PrintableINSSMap: React.FC<PrintableINSSMapProps> = ({
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Mapa-INSS-${periodLabel}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Mapa-INSS-${periodLabel}`); };
 
   // Calculate totals
   const totals = entries.reduce((acc, entry) => ({
@@ -43,7 +40,8 @@ export const PrintableINSSMap: React.FC<PrintableINSSMapProps> = ({
     transportAllowance: acc.transportAllowance + entry.transportAllowance,
     thirteenthMonth: acc.thirteenthMonth + entry.thirteenthMonth,
     overtime: acc.overtime + entry.overtimeNormal + entry.overtimeNight + entry.overtimeHoliday,
-    inssBase: acc.inssBase + entry.baseSalary + entry.mealAllowance + entry.transportAllowance + 
+    inssBase: acc.inssBase + entry.baseSalary + entry.mealAllowance + entry.transportAllowance +
+              (entry.familyAllowance || 0) + (entry.otherAllowances || 0) +
               entry.thirteenthMonth + entry.overtimeNormal + entry.overtimeNight + entry.overtimeHoliday,
     inssEmployee: acc.inssEmployee + entry.inssEmployee,
     inssEmployer: acc.inssEmployer + entry.inssEmployer,
@@ -114,7 +112,7 @@ export const PrintableINSSMap: React.FC<PrintableINSSMapProps> = ({
           </thead>
           <tbody>
             {entries.map((entry, idx) => {
-              const subsidies = entry.mealAllowance + entry.transportAllowance;
+              const subsidies = entry.mealAllowance + entry.transportAllowance + (entry.familyAllowance || 0) + (entry.otherAllowances || 0);
               const overtime = entry.overtimeNormal + entry.overtimeNight + entry.overtimeHoliday;
               const inssBase = entry.baseSalary + subsidies + entry.thirteenthMonth + overtime;
               const totalINSS = entry.inssEmployee + entry.inssEmployer;

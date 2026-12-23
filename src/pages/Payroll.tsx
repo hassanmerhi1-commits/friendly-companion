@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useLanguage } from "@/lib/i18n";
 import { usePayrollStore } from "@/stores/payroll-store";
 import { useEmployeeStore } from "@/stores/employee-store";
-import { useDeductionStore, finalizeApprovedPeriodDeductions } from "@/stores/deduction-store";
+import { useDeductionStore, finalizeApprovedPeriodDeductions, reverseApprovedPeriodDeductions } from "@/stores/deduction-store";
 import { useBranchStore } from "@/stores/branch-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useHolidayStore } from "@/stores/holiday-store";
@@ -73,7 +73,7 @@ const Payroll = () => {
   const activeEmployees = employees.filter(emp => emp.status === 'active');
   const pendingApprovalEmployees = employees.filter(emp => emp.status === 'pending_approval');
   const { settings } = useSettingsStore();
-  const { records: holidayRecords, markSubsidyPaid, isSubsidyPaid, autoDetectPaidSubsidies } = useHolidayStore();
+  const { records: holidayRecords, markSubsidyPaid, unmarkSubsidyPaidForPeriod, isSubsidyPaid, autoDetectPaidSubsidies } = useHolidayStore();
   const absenceStore = useAbsenceStore();
   const bulkAttendanceStore = useBulkAttendanceStore();
   const overtimeRegisterStore = useOvertimeRegisterStore();
@@ -425,8 +425,8 @@ const Payroll = () => {
     if (!isAttendanceClosed(period.month, period.year)) {
       toast.warning(
         language === 'pt'
-          ? 'Atenção: Presenças ainda não foram fechadas. Ausências após hoje serão incluídas no próximo mês.'
-          : 'Warning: Attendance has not been closed. Absences after today will be included in next month.'
+          ? 'Atenção: Presenças ainda não foram fechadas. Feche com a data de corte (ex.: dia 26) antes de aprovar.'
+          : 'Warning: Attendance has not been closed. Close with the cutoff date (e.g. day 26) before approving.'
       );
     }
     
@@ -513,10 +513,12 @@ const Payroll = () => {
       toast.error(language === 'pt' ? 'Sem permissão para exportar' : 'No permission to export');
       return;
     }
-    const monthName = language === 'pt' 
-      ? ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'][new Date().getMonth()]
-      : ['January','February','March','April','May','June','July','August','September','October','November','December'][new Date().getMonth()];
-    exportPayrollToCSV(currentEntries, `${monthName}-${new Date().getFullYear()}`, language);
+    const exportMonth = currentPeriod?.month || new Date().getMonth() + 1;
+    const exportYear = currentPeriod?.year || new Date().getFullYear();
+    const monthName = language === 'pt'
+      ? PAYROLL_MONTH_NAMES_PT[exportMonth - 1]
+      : PAYROLL_MONTH_NAMES_EN[exportMonth - 1];
+    exportPayrollToCSV(currentEntries, `${monthName}-${exportYear}`, language);
     toast.success(t.export.success);
   };
 
@@ -1384,13 +1386,13 @@ const Payroll = () => {
         title={language === 'pt' ? 'Arquivar Período' : 'Archive Period'}
         description={
           language === 'pt'
-            ? `Tem a certeza que pretende arquivar ${periodLabel}? Esta acção fechará o mês e abrirá o próximo período para cálculo.`
-            : `Are you sure you want to archive ${periodLabel}? This will close the month and open the next period for calculation.`
+            ? `Tem a certeza que pretende arquivar ${periodLabel}? O histórico de presenças e horas extra fica guardado. O próximo mês abre a zero.`
+            : `Are you sure you want to archive ${periodLabel}? Presence and overtime history is kept. The next month opens at zero.`
         }
         warningMessage={
           language === 'pt'
-            ? 'Após arquivar, os descontos serão processados e o próximo mês ficará disponível.'
-            : 'After archiving, deductions will be processed and the next month will become available.'
+            ? 'Nada é apagado. Pode voltar ao mês arquivado para consultar o histórico.'
+            : 'Nothing is deleted. You can go back to the archived month to view history.'
         }
         confirmText={language === 'pt' ? 'Arquivar' : 'Archive'}
         variant="destructive"
@@ -1419,7 +1421,13 @@ const Payroll = () => {
         confirmText={language === 'pt' ? 'Reabrir' : 'Reopen'}
         onConfirm={async () => {
           if (!currentPeriod) return;
+          await reverseApprovedPeriodDeductions(currentPeriod.id);
           await unapplyDeductionsFromPayroll(currentPeriod.id);
+          for (const entry of currentEntries) {
+            if ((entry.holidaySubsidy || 0) > 0) {
+              await unmarkSubsidyPaidForPeriod(entry.employeeId, currentPeriod.month, currentPeriod.year);
+            }
+          }
           await reopenPeriod(currentPeriod.id);
           toast.success(language === 'pt' ? 'Período reaberto para edição' : 'Period reopened for editing');
         }}

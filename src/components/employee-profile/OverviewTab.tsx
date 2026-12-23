@@ -25,6 +25,7 @@ import { useBulkAttendanceStore } from '@/stores/bulk-attendance-store';
 import { useHolidayStore } from '@/stores/holiday-store';
 import { useDisciplinaryStore } from '@/stores/disciplinary-store';
 import { formatAOA } from '@/lib/angola-labor-law';
+import { loanDuplicatesOpenDeduction } from '@/lib/termination-settlement';
 import {
   calculateHolidayEntitlement,
   getCurrentHolidayYear,
@@ -98,7 +99,7 @@ export function OverviewTab({
       .reduce((s, d) => s + d.remainingAmount, 0);
 
     const openLoans = loans
-      .filter((l) => l.employeeId === employee.id && l.status === 'active')
+      .filter((l) => l.employeeId === employee.id && l.status === 'active' && !loanDuplicatesOpenDeduction(l, deductions))
       .reduce((s, l) => s + l.remainingAmount, 0);
 
     const openDebt = openDeductions + openLoans;

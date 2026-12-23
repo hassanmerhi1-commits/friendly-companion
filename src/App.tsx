@@ -15,7 +15,7 @@ import { detectDuplicateEmployeeNumbers } from "@/stores/employee-store";
 import { useAbsenceStore } from "@/stores/absence-store";
 import { useHolidayStore } from "@/stores/holiday-store";
 import { useSettingsStore } from "@/stores/settings-store";
-import { liveInit, liveGetStatus, initSyncListener } from "@/lib/db-live";
+import { liveInit, liveGetStatus, initSyncListener, liveSetActiveCompany } from "@/lib/db-live";
 import { initEmployeeStoreSync } from "@/stores/employee-store";
 import { initBranchStoreSync } from "@/stores/branch-store";
 import { initPayrollStoreSync } from "@/stores/payroll-store";
@@ -300,6 +300,7 @@ function AppContent() {
           await normalizeWarehouseLossDeductions();
 
           await useSettingsStore.getState().seedEmployeeCategoriesFromEmployees();
+          await useHRStore.getState().applyDueSalaryAdjustments();
           
           // Diagnostic: detect duplicate employee numbers
           detectDuplicateEmployeeNumbers();
@@ -341,6 +342,10 @@ function AppContent() {
 
             // Initialize database
             const dbOk = await liveInit();
+            const lastCompanyId = localStorage.getItem('payroll_last_company_id');
+            if (dbOk && lastCompanyId) {
+              await liveSetActiveCompany(lastCompanyId);
+            }
             
             if (!dbOk) {
               // Check if it's a configuration issue
@@ -431,6 +436,7 @@ function AppContent() {
             await normalizeWarehouseLossDeductions();
 
             await useSettingsStore.getState().seedEmployeeCategoriesFromEmployees();
+            await useHRStore.getState().applyDueSalaryAdjustments();
 
             console.log('[App] All stores loaded from database');
             

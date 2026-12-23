@@ -84,6 +84,7 @@ interface HolidayState {
   saveRecords: (records: HolidayRecord[]) => Promise<{ success: boolean; errors: string[] }>;
   getEmployeesForSubsidyPayment: (year: number, month: number) => string[];
   markSubsidyPaid: (employeeId: string, year: number, paidInMonth: number, paidInYear: number) => Promise<void>;
+  unmarkSubsidyPaidForPeriod: (employeeId: string, paidInMonth: number, paidInYear: number) => Promise<void>;
   isSubsidyPaid: (employeeId: string, year: number) => boolean;
   hasHolidayRegisteredForYear: (employeeId: string, year: number) => boolean;
   canRegisterHoliday: (employeeId: string, year: number, daysEntitled?: number) => { allowed: boolean; reason?: string };
@@ -419,6 +420,23 @@ export const useHolidayStore = create<HolidayState>()((set, get) => ({
       subsidy_paid: 1,
       subsidy_paid_month: paidInMonth,
       subsidy_paid_year: paidInYear,
+      updated_at: new Date().toISOString(),
+    });
+    await get().loadHolidays();
+  },
+
+  unmarkSubsidyPaidForPeriod: async (employeeId, paidInMonth, paidInYear) => {
+    const record = get().records.find(
+      (r) =>
+        r.employeeId === employeeId &&
+        r.subsidyPaidInMonth === paidInMonth &&
+        r.subsidyPaidInYear === paidInYear
+    );
+    if (!record) return;
+    await liveUpdate('holidays', `${record.employeeId}-${record.year}`, {
+      subsidy_paid: 0,
+      subsidy_paid_month: null,
+      subsidy_paid_year: null,
       updated_at: new Date().toISOString(),
     });
     await get().loadHolidays();

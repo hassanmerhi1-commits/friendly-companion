@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,8 +17,12 @@ import type { SalaryAdjustment, ApprovalStatus, AdjustmentType } from "@/types/h
 
 export function SalaryAdjustmentsList() {
   const { language } = useLanguage();
-  const { currentUser } = useAuthStore();
-  const { salaryAdjustments, approveSalaryAdjustment, rejectSalaryAdjustment } = useHRStore();
+  const { currentUser, hasPermission } = useAuthStore();
+  const { salaryAdjustments, approveSalaryAdjustment, rejectSalaryAdjustment, applyDueSalaryAdjustments } = useHRStore();
+
+  useEffect(() => {
+    void applyDueSalaryAdjustments();
+  }, [applyDueSalaryAdjustments]);
   
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showRejectDialog, setShowRejectDialog] = useState(false);
@@ -26,7 +30,7 @@ export function SalaryAdjustmentsList() {
   const [rejectionReason, setRejectionReason] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const isAdmin = currentUser?.role === 'admin';
+  const canApprove = currentUser?.role === 'admin' || hasPermission('hr.edit');
 
   const getStatusBadge = (status: ApprovalStatus) => {
     const config: Record<ApprovalStatus, { variant: 'default' | 'secondary' | 'destructive'; label: { pt: string; en: string } }> = {
@@ -57,9 +61,13 @@ export function SalaryAdjustmentsList() {
       const result = await approveSalaryAdjustment(adjustment.id, currentUser.name);
       if (result.success) {
         toast.success(
-          language === 'pt' 
-            ? `Ajuste aprovado! Salário de ${adjustment.employeeName} actualizado.` 
-            : `Adjustment approved! ${adjustment.employeeName}'s salary updated.`
+          language === 'pt'
+            ? result.applied
+              ? `Ajuste aprovado! Salário de ${adjustment.employeeName} actualizado.`
+              : `Ajuste aprovado. O salário de ${adjustment.employeeName} muda em ${adjustment.effectiveDate}.`
+            : result.applied
+              ? `Adjustment approved! ${adjustment.employeeName}'s salary updated.`
+              : `Adjustment approved. ${adjustment.employeeName}'s salary changes on ${adjustment.effectiveDate}.`
         );
       } else {
         toast.error(result.error);
@@ -152,7 +160,7 @@ export function SalaryAdjustmentsList() {
                   <TableHead>{language === 'pt' ? 'Variação' : 'Change'}</TableHead>
                   <TableHead>{language === 'pt' ? 'Data' : 'Date'}</TableHead>
                   <TableHead>{language === 'pt' ? 'Estado' : 'Status'}</TableHead>
-                  {isAdmin && <TableHead></TableHead>}
+                  {canApprove && <TableHead></TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -198,9 +206,16 @@ export function SalaryAdjustmentsList() {
                       {new Date(adj.effectiveDate).toLocaleDateString()}
                     </TableCell>
                     <TableCell>
-                      {getStatusBadge(adj.status)}
+                      <div className="space-y-1">
+                        {getStatusBadge(adj.status)}
+                        {adj.status === 'approved' && !adj.appliedAt && (
+                          <p className="text-[11px] text-muted-foreground">
+                            {language === 'pt' ? `Aplica em ${adj.effectiveDate}` : `Applies on ${adj.effectiveDate}`}
+                          </p>
+                        )}
+                      </div>
                     </TableCell>
-                    {isAdmin && (
+                    {canApprove && (
                       <TableCell>
                         {adj.status === 'pending' && (
                           <div className="flex items-center gap-1">

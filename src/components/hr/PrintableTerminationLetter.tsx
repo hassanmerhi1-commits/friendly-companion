@@ -1,6 +1,7 @@
 import { formatAOA } from "@/lib/angola-labor-law";
 import type { Employee } from "@/types/employee";
 import type { TerminationReason } from "@/types/hr";
+import type { TerminationSettlement } from "@/lib/termination-settlement";
 
 interface TerminationPackage {
   yearsOfService: number;
@@ -22,6 +23,7 @@ interface Props {
   reasonDetails?: string;
   processedBy: string;
   language: string;
+  settlement?: TerminationSettlement;
 }
 
 export function PrintableTerminationLetter({
@@ -32,7 +34,9 @@ export function PrintableTerminationLetter({
   reasonDetails,
   processedBy,
   language,
+  settlement,
 }: Props) {
+  const netToReceive = settlement?.netPackage ?? terminationPackage.totalPackage;
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleDateString(language === 'pt' ? 'pt-AO' : 'en-US', {
       year: 'numeric',
@@ -220,10 +224,38 @@ export function PrintableTerminationLetter({
             )}
             <tr className="bg-gray-100 font-bold">
               <td className="border border-black p-2">
-                {language === 'pt' ? 'TOTAL A RECEBER' : 'TOTAL TO RECEIVE'}
+                {language === 'pt' ? 'PACOTE BRUTO' : 'GROSS PACKAGE'}
               </td>
               <td className="border border-black p-2 text-right font-mono">
                 {formatAOA(terminationPackage.totalPackage)}
+              </td>
+            </tr>
+            {settlement && settlement.deducted > 0 && (
+              <tr>
+                <td className="border border-black p-2">
+                  {language === 'pt' ? 'Dívidas descontadas' : 'Debts deducted'}
+                </td>
+                <td className="border border-black p-2 text-right font-mono">
+                  -{formatAOA(settlement.deducted)}
+                </td>
+              </tr>
+            )}
+            {settlement && settlement.remainderDebt > 0 && (
+              <tr>
+                <td className="border border-black p-2">
+                  {language === 'pt' ? 'Dívida restante (fora deste pagamento)' : 'Remaining debt (outside this payment)'}
+                </td>
+                <td className="border border-black p-2 text-right font-mono">
+                  {formatAOA(settlement.remainderDebt)}
+                </td>
+              </tr>
+            )}
+            <tr className="bg-gray-100 font-bold">
+              <td className="border border-black p-2">
+                {language === 'pt' ? 'TOTAL A RECEBER' : 'TOTAL TO RECEIVE'}
+              </td>
+              <td className="border border-black p-2 text-right font-mono">
+                {formatAOA(netToReceive)}
               </td>
             </tr>
           </tbody>

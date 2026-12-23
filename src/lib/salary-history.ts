@@ -15,6 +15,7 @@ import type {
   SalaryComparison,
   PayrollHistorySummary 
 } from '@/types/audit';
+import { LABOR_LAW, calculate13thMonth } from '@/lib/angola-labor-law';
 
 /**
  * Build complete salary history for an employee
@@ -249,10 +250,109 @@ export function getAllEmployeeSalaryComparisons(
   return employees.map(emp => buildSalaryComparisonForEmployee(emp, entries, periods));
 }
 
+function parseYmd(value: string | undefined | null): { y: number; m: number; d: number } | null {
+  if (!value) return null;
+  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  return { y, m, d };
+}
+
+function lastDayOfMonth(year: number, month: number): number {
+  return new Date(year, month, 0).getDate();
+}
+
+/** Lei 12/23: only complete calendar months count for proportional credits. */
+export function completeMonthsUntil(
+  startYmd: string,
+  endYmd: string
+): number {
+  const start = parseYmd(startYmd);
+  const end = parseYmd(endYmd);
+  if (!start || !end) return 0;
+  if (
+    end.y < start.y ||
+    (end.y === start.y && end.m < start.m) ||
+    (end.y === start.y && end.m === start.m && end.d < start.d)
+  ) {
+    return 0;
+  }
+
+  let year = start.y;
+  let month = start.m;
+  if (start.d !== 1) {
+    month += 1;
+    if (month === 13) {
+      year += 1;
+      month = 1;
+    }
+  }
+
+  let count = 0;
+  while (year < end.y || (year === end.y && month <= end.m)) {
+    const monthFinished =
+      end.y > year ||
+      (end.y === year && end.m > month) ||
+      (end.y === year && end.m === month && end.d >= lastDayOfMonth(year, month));
+    if (!monthFinished) break;
+    count += 1;
+    month += 1;
+    if (month === 13) {
+      year += 1;
+      month = 1;
+    }
+  }
+  return count;
+}
+
+/** Lei 12/23 art. 311.º: fractions of 3 months or more count as a full year. */
+export function yearsOfServiceAt(hireDate: string, terminationDate: string): number {
+  const hire = parseYmd(hireDate);
+  const term = parseYmd(terminationDate);
+  if (!hire || !term) return 0;
+
+  let years = term.y - hire.y;
+  let months = term.m - hire.m;
+  let days = term.d - hire.d;
+  if (days < 0) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) return 0;
+  return months >= 3 ? years + 1 : years;
+}
+
+function subsidyAlreadyPaid(
+  employeeId: string,
+  entries: PayrollEntry[],
+  periods: PayrollPeriod[],
+  year: number,
+  field: 'holidaySubsidy' | 'thirteenthMonth'
+): boolean {
+  const periodIds = new Set(periods.filter((p) => p.year === year).map((p) => p.id));
+  return entries.some(
+    (entry) =>
+      entry.employeeId === employeeId &&
+      periodIds.has(entry.payrollPeriodId) &&
+      (entry[field] || 0) > 0
+  );
+}
+
+function dismissalCompensation(baseSalary: number, yearsOfService: number): number {
+  if (yearsOfService <= 0) return 0;
+  if (yearsOfService <= 5) return Math.round(yearsOfService * baseSalary);
+  const firstFiveYears = 5 * baseSalary;
+  const remainingYears = (yearsOfService - 5) * baseSalary * 0.5;
+  return Math.round(firstFiveYears + remainingYears);
+}
+
 /**
  * Calculate termination package for employee
- * Based on Angolan Labor Law 12/23 (Lei Geral do Trabalho)
- * Articles 307-311
+ * Lei n.º 12/23: arts. 212.º, 238.º, 286.º, 308.º and 311.º
  */
 export function calculateTerminationPackage(
   employee: Employee,
@@ -275,104 +375,74 @@ export function calculateTerminationPackage(
   totalPackage: number;
 } {
   const history = buildEmployeeSalaryHistory(employee, entries, periods);
-  
-  const hireDate = new Date(employee.hireDate);
-  const terminationDate = new Date(terminationDateStr);
-  const msWorked = terminationDate.getTime() - hireDate.getTime();
-  const daysWorked = msWorked / (1000 * 60 * 60 * 24);
-  const totalMonthsWorked = daysWorked / 30.44; // Average days per month
-  
-  // Lei 12/23: Fracções ≥ 3 meses contam como ano completo
-  const completeYears = Math.floor(totalMonthsWorked / 12);
-  const remainingMonths = totalMonthsWorked % 12;
-  const yearsOfService = remainingMonths >= 3 ? completeYears + 1 : completeYears;
-  
+  const hireYmd = (employee.hireDate || '').slice(0, 10);
+  const termYmd = (terminationDateStr || '').slice(0, 10);
+  const hire = parseYmd(hireYmd);
+  const term = parseYmd(termYmd);
+
+  const yearsOfService = yearsOfServiceAt(hireYmd, termYmd);
+  const monthsWorked = completeMonthsUntil(hireYmd, termYmd);
   const averageSalary = history.averageMonthlySalary || employee.baseSalary;
-  const baseSalary = employee.baseSalary;
-  const dailyRate = baseSalary / 22; // 22 working days per month
-  
-  // Calculate months worked in current calendar year for proportional benefits
-  const currentYearStart = new Date(terminationDate.getFullYear(), 0, 1);
-  const msThisYear = terminationDate.getTime() - currentYearStart.getTime();
-  const monthsInCurrentYear = Math.min(12, Math.max(1, Math.ceil(msThisYear / (1000 * 60 * 60 * 24 * 30.44))));
-  
-  // ==================================================================
-  // FÉRIAS PROPORCIONAIS (Art. 310)
-  // Base: 22 dias úteis de férias anuais
-  // Fórmula: (22 dias × meses trabalhados / 12) × taxa diária
-  // ==================================================================
-  const annualLeaveDays = 22;
-  const proportionalLeaveDays = (annualLeaveDays * monthsInCurrentYear) / 12;
-  const proportionalLeave = proportionalLeaveDays * dailyRate;
-  
-  // ==================================================================
-  // 13º MÊS PROPORCIONAL (Art. 310)
-  // Fórmula: (salário base × meses trabalhados) / 12
-  // ==================================================================
-  const proportional13th = (baseSalary * monthsInCurrentYear) / 12;
-  
-  // ==================================================================
-  // SUBSÍDIO DE FÉRIAS PROPORCIONAL (Art. 310)
-  // Fórmula: (salário base × meses trabalhados) / 12
-  // ==================================================================
-  const proportionalHolidaySubsidy = (baseSalary * monthsInCurrentYear) / 12;
-  
-  // ==================================================================
-  // AVISO PRÉVIO (Art. 307)
-  // Padrão: 30 dias (60 dias para despedimento colectivo)
-  // ==================================================================
+  const baseSalary = employee.baseSalary || 0;
+  const dailyRate = baseSalary / 22;
+
+  // Art. 212.º: 2 working days per complete month.
+  // After the admission year, count from 1 January. In the admission year, count from hire.
+  const leaveStart =
+    hire && term && hire.y < term.y
+      ? `${term.y}-01-01`
+      : hireYmd;
+  const completeMonthsThisYear = completeMonthsUntil(leaveStart, termYmd);
+  const proportionalLeaveDays = 2 * completeMonthsThisYear;
+  const proportionalLeave = Math.round(proportionalLeaveDays * dailyRate);
+
+  // Art. 238.º: Natal and holiday subsidy are 50% of base, proportional to complete months.
+  const natalStart =
+    hire && term && hire.y < term.y
+      ? `${term.y}-01-01`
+      : hireYmd;
+  const completeMonthsForSubsidy = completeMonthsUntil(natalStart, termYmd);
+  const natalAlreadyPaid = term
+    ? subsidyAlreadyPaid(employee.id, entries, periods, term.y, 'thirteenthMonth')
+    : false;
+  const holidayAlreadyPaid = term
+    ? subsidyAlreadyPaid(employee.id, entries, periods, term.y, 'holidaySubsidy')
+    : false;
+
+  const proportional13th = natalAlreadyPaid
+    ? 0
+    : calculate13thMonth(baseSalary, completeMonthsForSubsidy);
+
+  const annualHolidaySubsidy =
+    employee.holidaySubsidy && employee.holidaySubsidy > 0
+      ? employee.holidaySubsidy
+      : Math.round(baseSalary * LABOR_LAW.HOLIDAY_SUBSIDY.RATE);
+  const proportionalHolidaySubsidy = holidayAlreadyPaid
+    ? 0
+    : Math.round((annualHolidaySubsidy * completeMonthsForSubsidy) / 12);
+
+  // Art. 286.º: 30 days notice. Pay in lieu equals those 30 days of salary.
   const noticePeriodDays = 30;
-  
-  // Compensação por aviso prévio (só se empregador despede sem aviso)
-  const noticeCompensation = terminationReason === 'dismissal' ? dailyRate * noticePeriodDays : 0;
-  
-  // ==================================================================
-  // INDEMNIZAÇÃO POR DESPEDIMENTO (Art. 308-309)
-  // Até 5 anos: 100% salário base × anos
-  // Após 5 anos: 50% salário base × anos excedentes
-  // ==================================================================
-  let severancePay = 0;
-  
-  if (terminationReason === 'dismissal' || terminationReason === 'retirement') {
-    if (yearsOfService <= 5) {
-      // 100% do salário base por cada ano até 5 anos
-      severancePay = yearsOfService * baseSalary;
-    } else {
-      // Primeiros 5 anos: 100%
-      // Anos após 5: 50%
-      const firstFiveYears = 5 * baseSalary;
-      const remainingYears = (yearsOfService - 5) * baseSalary * 0.5;
-      severancePay = firstFiveYears + remainingYears;
-    }
-  } else if (terminationReason === 'contract_end') {
-    // Fim de contrato: 50% da indemnização normal
-    if (yearsOfService <= 5) {
-      severancePay = yearsOfService * baseSalary * 0.5;
-    } else {
-      const firstFiveYears = 5 * baseSalary * 0.5;
-      const remainingYears = (yearsOfService - 5) * baseSalary * 0.25;
-      severancePay = firstFiveYears + remainingYears;
-    }
-  }
-  // voluntary = 0 (sem direito a indemnização)
-  
-  // ==================================================================
-  // FÉRIAS NÃO GOZADAS (Art. 310)
-  // Fórmula: dias não gozados × taxa diária
-  // ==================================================================
-  const unusedLeaveCompensation = unusedLeaveDays * dailyRate;
-  
-  const totalPackage = 
-    severancePay + 
-    proportionalLeave + 
-    proportional13th + 
-    proportionalHolidaySubsidy + 
-    noticeCompensation + 
+  const noticeCompensation = terminationReason === 'dismissal' ? Math.round(baseSalary) : 0;
+
+  // Art. 308.º applies to dismissal for objective cause. Other exits keep only the credits.
+  const severancePay =
+    terminationReason === 'dismissal' ? dismissalCompensation(baseSalary, yearsOfService) : 0;
+
+  // Art. 212.º n.º 1: vested unused leave, entered by HR.
+  const unusedLeaveCompensation = Math.round(Math.max(0, unusedLeaveDays) * dailyRate);
+
+  const totalPackage =
+    severancePay +
+    proportionalLeave +
+    proportional13th +
+    proportionalHolidaySubsidy +
+    noticeCompensation +
     unusedLeaveCompensation;
-  
+
   return {
     yearsOfService,
-    monthsWorked: Math.floor(totalMonthsWorked),
+    monthsWorked,
     averageSalary,
     severancePay,
     proportionalLeave,

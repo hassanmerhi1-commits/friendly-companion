@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Printer, Search, FileText, Users, TrendingUp } from 'lucide-react';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { useEmployeeStore } from '@/stores/employee-store';
 import { useBulkAttendanceStore } from '@/stores/bulk-attendance-store';
 import { useBranchStore } from '@/stores/branch-store';
@@ -83,10 +83,7 @@ export function PrintableAttendanceMap({
     if (!isLoaded) loadEntries();
   }, [isLoaded, loadEntries]);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Mapa-Efectividade-${month}-${year}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Mapa-Efectividade-${month}-${year}`); };
 
   const monthNames = pt
     ? ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']

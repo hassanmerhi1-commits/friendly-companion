@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import type { Employee } from '@/types/employee';
 import type { Loan } from '@/stores/loan-store';
@@ -31,10 +31,7 @@ export const PrintableLoanReport: React.FC<PrintableLoanReportProps> = ({
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Relatorio-Emprestimos-${new Date().toISOString().split('T')[0]}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Relatorio-Emprestimos-${new Date().toISOString().split('T')[0]}`); };
 
   // Get employee name by ID
   const getEmployeeName = (employeeId: string) => {

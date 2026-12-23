@@ -36,7 +36,15 @@ export function OvertimeAbsenceDialog({ open, onOpenChange, entry }: OvertimeAbs
   if (!entry) return null;
   
   const hourlyRate = calculateHourlyRate(entry.baseSalary);
-  const dailyRate = entry.baseSalary / LABOR_LAW.WORKING_DAYS_PER_MONTH;
+  const fullMonthlySalary =
+    entry.baseSalary +
+    (entry.mealAllowance || 0) +
+    (entry.transportAllowance || 0) +
+    (entry.familyAllowance || 0) +
+    (entry.monthlyBonus || 0) +
+    (entry.holidaySubsidy || 0) +
+    (entry.otherAllowances || 0);
+  const dailyRate = fullMonthlySalary / LABOR_LAW.WORKING_DAYS_PER_MONTH;
   
   // Calculate preview values
   const absenceDeductionPreview = Math.round(dailyRate * daysAbsent);
@@ -55,10 +63,10 @@ export function OvertimeAbsenceDialog({ open, onOpenChange, entry }: OvertimeAbs
   const totalHoursMonth = hoursNormal + hoursNight + hoursHoliday;
   const exceedsMonthlyLimit = totalHoursMonth > LABOR_LAW.OVERTIME.MONTHLY_LIMIT;
   
-  const handleSave = () => {
+  const handleSave = async () => {
     if (entry) {
-      updateAbsences(entry.id, daysAbsent);
-      updateOvertime(entry.id, hoursNormal, hoursNight, hoursHoliday);
+      await updateAbsences(entry.id, daysAbsent);
+      await updateOvertime(entry.id, hoursNormal, hoursNight, hoursHoliday);
       onOpenChange(false);
     }
   };

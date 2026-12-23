@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { liveGetAll, liveInsert, liveUpdate, liveDelete, onTableSync, onDataChange } from '@/lib/db-live';
+import { dateBelongsToPayrollMonth } from '@/lib/payroll-cycle';
+import type { PayrollPeriod } from '@/types/payroll';
 
 /**
  * Daily overtime register (folha-bound).
@@ -41,8 +43,8 @@ interface OvertimeRegisterState {
 
   getEntryForEmployeeDate: (employeeId: string, date: string) => OvertimeRegisterEntry | undefined;
   getEntriesForDate: (date: string) => OvertimeRegisterEntry[];
-  getHoursForEmployeePeriod: (employeeId: string, month: number, year: number) => OvertimeHoursSummary;
-  getEntriesForPeriod: (month: number, year: number) => OvertimeRegisterEntry[];
+  getHoursForEmployeePeriod: (employeeId: string, month: number, year: number, periods?: PayrollPeriod[]) => OvertimeHoursSummary;
+  getEntriesForPeriod: (month: number, year: number, periods?: PayrollPeriod[]) => OvertimeRegisterEntry[];
 }
 
 function mapDbRow(row: any): OvertimeRegisterEntry {
@@ -159,11 +161,15 @@ export const useOvertimeRegisterStore = create<OvertimeRegisterState>()((set, ge
 
   getEntriesForDate: (date) => get().entries.filter((e) => e.date === date),
 
-  getHoursForEmployeePeriod: (employeeId, month, year) => {
+  getHoursForEmployeePeriod: (employeeId, month, year, periods) => {
     const prefix = periodPrefix(month, year);
-    const rows = get().entries.filter(
-      (e) => e.employeeId === employeeId && e.date.startsWith(prefix)
-    );
+    const rows = get().entries.filter((e) => {
+      if (e.employeeId !== employeeId) return false;
+      if (periods && periods.length > 0) {
+        return dateBelongsToPayrollMonth(e.date, month, year, periods);
+      }
+      return e.date.startsWith(prefix);
+    });
     const hoursNormal = rows.reduce((s, e) => s + e.hoursNormal, 0);
     const hoursNight = rows.reduce((s, e) => s + e.hoursNight, 0);
     const hoursHoliday = rows.reduce((s, e) => s + e.hoursHoliday, 0);
@@ -176,9 +182,14 @@ export const useOvertimeRegisterStore = create<OvertimeRegisterState>()((set, ge
     };
   },
 
-  getEntriesForPeriod: (month, year) => {
+  getEntriesForPeriod: (month, year, periods) => {
     const prefix = periodPrefix(month, year);
-    return get().entries.filter((e) => e.date.startsWith(prefix));
+    return get().entries.filter((e) => {
+      if (periods && periods.length > 0) {
+        return dateBelongsToPayrollMonth(e.date, month, year, periods);
+      }
+      return e.date.startsWith(prefix);
+    });
   },
 }));
 

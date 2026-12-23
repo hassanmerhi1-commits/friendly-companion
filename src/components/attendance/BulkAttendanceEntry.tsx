@@ -14,6 +14,8 @@ import { useBranchStore } from '@/stores/branch-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useAbsenceStore } from '@/stores/absence-store';
 import { useBulkAttendanceStore, calculateBulkAttendanceDeduction, calculateFullMonthlySalary, type BulkAttendanceEntry as BulkEntry } from '@/stores/bulk-attendance-store';
+import { usePayrollStore } from '@/stores/payroll-store';
+import { addCalendarMonths, isPayrollMonthFrozen } from '@/lib/payroll-cycle';
 import { ABSENCE_TYPE_INFO } from '@/types/absence';
 import {
   absenceOverlapsRange,
@@ -62,6 +64,12 @@ export function BulkAttendanceEntry({
   const { currentUser } = useAuthStore();
   const { entries: savedEntries, saveBulkEntries, getEntriesForPeriod, isLoaded, loadEntries, deleteEntry } = useBulkAttendanceStore();
   const { absences } = useAbsenceStore();
+  const periods = usePayrollStore((s) => s.periods);
+  const monthFrozen = isPayrollMonthFrozen(periods, month, year);
+  const locked = readOnly || monthFrozen;
+  const currentCutoff = periods.find((p) => p.month === month && p.year === year)?.cutoffDate;
+  const previous = addCalendarMonths(year, month, -1);
+  const previousCutoff = periods.find((p) => p.month === previous.month && p.year === previous.year)?.cutoffDate;
   
   // Auto-set branch filter based on user's assigned branch
   const userBranchId = currentUser?.branchId;
@@ -182,6 +190,14 @@ export function BulkAttendanceEntry({
 
   // Save all entries to database
   const handleSave = async () => {
+    if (locked) {
+      toast.error(
+        language === 'pt'
+          ? 'Este mês já está aprovado ou pago. As ausências ficam só para consulta.'
+          : 'This month is already approved or paid. Absences are view-only.'
+      );
+      return;
+    }
     setIsSaving(true);
     try {
       // Build entries to save with calculated deductions
@@ -345,7 +361,7 @@ export function BulkAttendanceEntry({
   const saveButton = (
     <Button
       onClick={handleSave}
-      disabled={isSaving || !hasChanges || readOnly}
+      disabled={isSaving || !hasChanges || locked}
       size="sm"
       className={embedded ? 'h-8 text-xs shrink-0 gap-1.5' : 'gap-2'}
     >
@@ -380,6 +396,20 @@ export function BulkAttendanceEntry({
             <Badge variant="outline" className="text-xs shrink-0">
               {monthNames[month - 1]} {year}
             </Badge>
+            {currentCutoff && (
+              <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                {language === 'pt'
+                  ? `Fecho ${currentCutoff}: este mapa só conta até essa data.`
+                  : `Cutoff ${currentCutoff}: this sheet only counts through that date.`}
+              </span>
+            )}
+            {previousCutoff && (
+              <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                {language === 'pt'
+                  ? `Inclui dias depois do fecho de ${previousCutoff}.`
+                  : `Includes days after the ${previousCutoff} cutoff.`}
+              </span>
+            )}
             <div className="relative flex-1 min-w-[120px] max-w-[200px]">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
@@ -507,7 +537,7 @@ export function BulkAttendanceEntry({
                         onChange={(e) => updateEntry(emp.id, 'absenceDays', parseFloat(e.target.value) || 0)}
                         className="w-16 h-7 text-xs text-center mx-auto"
                         placeholder="0"
-                        disabled={readOnly}
+                        disabled={locked}
                       />
                     </td>
                     <td className={`${ATTENDANCE_TD} text-center`}>
@@ -524,7 +554,7 @@ export function BulkAttendanceEntry({
                             justifiedOnly ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40' : ''
                           }`}
                           placeholder="0"
-                          disabled={readOnly}
+                          disabled={locked}
                         />
                         {justifiedOnly && (
                           <span className="text-[9px] text-amber-700 dark:text-amber-400 leading-none">
@@ -543,7 +573,7 @@ export function BulkAttendanceEntry({
                         onChange={(e) => updateEntry(emp.id, 'delayHours', parseFloat(e.target.value) || 0)}
                         className="w-16 h-7 text-xs text-center mx-auto"
                         placeholder="0"
-                        disabled={readOnly}
+                        disabled={locked}
                       />
                     </td>
                     <td className={`${ATTENDANCE_TD} text-right`}>
@@ -711,7 +741,7 @@ export function BulkAttendanceEntry({
                             onChange={(e) => updateEntry(emp.id, 'absenceDays', parseFloat(e.target.value) || 0)}
                             className="w-20 text-center mx-auto"
                             placeholder="0"
-                            disabled={readOnly}
+                            disabled={locked}
                           />
                         </TableCell>
                         <TableCell>
@@ -728,7 +758,7 @@ export function BulkAttendanceEntry({
                                 justifiedOnly ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40' : ''
                               }`}
                               placeholder="0"
-                              disabled={readOnly}
+                              disabled={locked}
                             />
                             {justifiedOnly && (
                               <span className="text-[10px] text-amber-700 dark:text-amber-400">
@@ -765,7 +795,7 @@ export function BulkAttendanceEntry({
                             onChange={(e) => updateEntry(emp.id, 'delayHours', parseFloat(e.target.value) || 0)}
                             className="w-20 text-center mx-auto"
                             placeholder="0"
-                            disabled={readOnly}
+                            disabled={locked}
                           />
                         </TableCell>
                         <TableCell className="text-right">

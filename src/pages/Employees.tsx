@@ -61,7 +61,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { useReactToPrint } from "react-to-print";
+import { printElement } from "@/lib/print";
 
 function formatDate(dateString: string): string {
   return new Date(dateString).toLocaleDateString('pt-AO', {
@@ -465,19 +465,7 @@ const Employees = () => {
     setCardDialogOpen(true);
   };
 
-  const handlePrint = useReactToPrint({
-    contentRef: cardRef,
-    documentTitle: employeeForCard ? `Cartao-${employeeForCard.firstName}-${employeeForCard.lastName}` : 'Cartao-Funcionario',
-    onBeforePrint: async () => {
-      if (employeeForCard && !employeeForCard.photoUrl) {
-        toast.warning(
-          language === 'pt'
-            ? 'Este funcionário não tem foto no dossier.'
-            : 'This employee has no photo on file.'
-        );
-      }
-    },
-  });
+  const handlePrint = () => { void printElement(cardRef.current, employeeForCard ? `Cartao-${employeeForCard.firstName}-${employeeForCard.lastName}` : 'Cartao-Funcionario'); };
 
   const pt = language === 'pt';
 

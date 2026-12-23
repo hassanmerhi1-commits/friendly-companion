@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useReactToPrint } from "react-to-print";
+import { printElement } from "@/lib/print";
 import { toast } from "sonner";
 
 const EmployeeCards = () => {
@@ -38,7 +38,7 @@ const EmployeeCards = () => {
   const cardRef = useRef<HTMLDivElement>(null);
   const batchRef = useRef<HTMLDivElement>(null);
 
-  const activeEmployees = employees.filter((emp) => emp.status === "active");
+  const activeEmployees = employees.filter((emp) => emp.status === "active" || emp.status === "on_leave");
 
   const filteredEmployees = useMemo(() => {
     return activeEmployees.filter((emp) => {
@@ -75,25 +75,9 @@ const EmployeeCards = () => {
     }
   };
 
-  const handlePrintSingle = useReactToPrint({
-    contentRef: cardRef,
-    documentTitle: selectedEmployee
-      ? `Cartao-${selectedEmployee.firstName}-${selectedEmployee.lastName}`
-      : "Cartao-Funcionario",
-    onBeforePrint: async () => {
-      const target =
-        selectedForBatch.length === 1 ? selectedForBatch[0] : selectedEmployee;
-      if (target) warnMissingPhotos([target]);
-    },
-  });
+  const handlePrintSingle = () => { void printElement(cardRef.current, selectedEmployee ? `Cartao-${selectedEmployee.firstName}-${selectedEmployee.lastName}` : "Cartao"); };
 
-  const handlePrintBatch = useReactToPrint({
-    contentRef: batchRef,
-    documentTitle: pt ? "Cartoes-Funcionarios" : "Employee-ID-Cards",
-    onBeforePrint: async () => {
-      warnMissingPhotos(selectedForBatch);
-    },
-  });
+  const handlePrintBatch = () => { void printElement(batchRef.current, pt ? "Cartoes-Funcionarios" : "Employee-ID-Cards"); };
 
   const printEmployee =
     selectedForBatch.length === 1

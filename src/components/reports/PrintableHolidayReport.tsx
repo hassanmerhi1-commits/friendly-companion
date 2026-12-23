@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import type { Employee } from '@/types/employee';
 import type { HolidayRecord } from '@/stores/holiday-store';
 import type { Branch } from '@/types/branch';
@@ -40,10 +40,7 @@ export const PrintableHolidayReport: React.FC<PrintableHolidayReportProps> = ({
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Relatorio-Ferias-${year}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Relatorio-Ferias-${year}`); };
 
   // Annual leave entitlement in Angola: 22 working days
   const ANNUAL_ENTITLEMENT = 22;

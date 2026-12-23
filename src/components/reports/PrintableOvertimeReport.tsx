@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import type { PayrollEntry } from '@/types/payroll';
 import type { Branch } from '@/types/branch';
@@ -30,10 +30,7 @@ export const PrintableOvertimeReport: React.FC<PrintableOvertimeReportProps> = (
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Horas-Extra-${periodLabel}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Horas-Extra-${periodLabel}`); };
 
   // Filter entries with overtime
   const entriesWithOvertime = entries.filter(e => 

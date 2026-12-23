@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { format } from 'date-fns';
 import { pt } from 'date-fns/locale';
 import { FileWarning, Printer, CheckCircle, XCircle, MoreHorizontal, FileText } from 'lucide-react';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import {
   Table,
   TableBody,
@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import { useDisciplinaryStore } from '@/stores/disciplinary-store';
 import { useEmployeeStore } from '@/stores/employee-store';
 import { useSettingsStore } from '@/stores/settings-store';
+import { useAuthStore } from '@/stores/auth-store';
 import {
   DisciplinaryRecord,
   DisciplinaryStatus,
@@ -55,6 +56,8 @@ export function DisciplinaryRecordsList({ employeeId: propEmployeeId }: Discipli
   const { records, updateRecord, getRecordsByEmployee } = useDisciplinaryStore();
   const { employees } = useEmployeeStore();
   const { settings } = useSettingsStore();
+  const { hasPermission } = useAuthStore();
+  const canEditDisciplinary = hasPermission('hr.edit');
   const [printingRecord, setPrintingRecord] = useState<DisciplinaryRecord | null>(null);
   const [printingHistory, setPrintingHistory] = useState(false);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(propEmployeeId || 'all');
@@ -68,23 +71,15 @@ export function DisciplinaryRecordsList({ employeeId: propEmployeeId }: Discipli
   const getEmployee = (id: string) => employees.find((e) => e.id === id);
   const selectedEmployee = effectiveEmployeeId ? getEmployee(effectiveEmployeeId) : null;
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: printingRecord
-      ? `${DISCIPLINARY_TYPE_LABELS[printingRecord.type]}_${printingRecord.id}`
-      : 'Documento',
-    onAfterPrint: () => setPrintingRecord(null),
-  });
+  const handlePrint = () => { void printElement(printRef.current, printingRecord ? `${DISCIPLINARY_TYPE_LABELS[printingRecord.type]}_${printingRecord.id}` : "Disciplinar"); };
 
-  const handlePrintHistory = useReactToPrint({
-    contentRef: historyPrintRef,
-    documentTitle: selectedEmployee
-      ? `Historico_Disciplinar_${selectedEmployee.firstName}_${selectedEmployee.lastName}`
-      : 'Historico_Disciplinar',
-    onAfterPrint: () => setPrintingHistory(false),
-  });
+  const handlePrintHistory = () => { void printElement(historyPrintRef.current, selectedEmployee ? `Historico_Disciplinar_${selectedEmployee.firstName}_${selectedEmployee.lastName}` : "Historico_Disciplinar"); };
 
   const handleStatusChange = async (record: DisciplinaryRecord, newStatus: DisciplinaryStatus) => {
+    if (!canEditDisciplinary) {
+      toast.error('Sem permissão para alterar o estado disciplinar');
+      return;
+    }
     const success = await updateRecord(record.id, {
       status: newStatus,
       resolutionDate: newStatus === 'resolvido' ? new Date().toISOString() : undefined,
@@ -211,7 +206,7 @@ export function DisciplinaryRecordsList({ employeeId: propEmployeeId }: Discipli
                             Imprimir Documento
                           </DropdownMenuItem>
                         )}
-                        {record.status === 'pendente' && (
+                        {canEditDisciplinary && record.status === 'pendente' && (
                           <>
                             <DropdownMenuItem
                               onClick={() => handleStatusChange(record, 'resolvido')}
@@ -227,7 +222,7 @@ export function DisciplinaryRecordsList({ employeeId: propEmployeeId }: Discipli
                             </DropdownMenuItem>
                           </>
                         )}
-                        {record.status !== 'arquivado' && (
+                        {canEditDisciplinary && record.status !== 'arquivado' && (
                           <DropdownMenuItem
                             onClick={() => handleStatusChange(record, 'arquivado')}
                           >

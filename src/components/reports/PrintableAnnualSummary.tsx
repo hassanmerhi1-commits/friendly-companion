@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import type { PayrollEntry, PayrollPeriod, MONTH_NAMES_PT } from '@/types/payroll';
 import type { Employee } from '@/types/employee';
@@ -40,10 +40,7 @@ export const PrintableAnnualSummary: React.FC<PrintableAnnualSummaryProps> = ({
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Resumo-Anual-${year}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Resumo-Anual-${year}`); };
 
   // Filter periods and entries for the selected year
   const yearPeriods = periods.filter(p => p.year === year);

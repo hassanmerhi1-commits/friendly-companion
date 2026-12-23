@@ -19,6 +19,8 @@ import { useHolidayStore } from '@/stores/holiday-store';
 import { useEmployeeStore } from '@/stores/employee-store';
 import { useBranchStore } from '@/stores/branch-store';
 import { useAuthStore } from '@/stores/auth-store';
+import { usePayrollStore } from '@/stores/payroll-store';
+import { isPayrollMonthFrozen } from '@/lib/payroll-cycle';
 import { useLanguage } from '@/lib/i18n';
 import { ABSENCE_TYPE_INFO } from '@/types/absence';
 import type { AbsenceType } from '@/types/absence';
@@ -93,6 +95,7 @@ export function AbsenceCalendar({
     useHolidayStore();
   const { getBranch, getActiveBranches } = useBranchStore();
   const { currentUser, hasPermission } = useAuthStore();
+  const { periods } = usePayrollStore();
 
   const isAdmin = currentUser?.role?.trim().toLowerCase() === 'admin';
   const isBranchLocked = !!currentUser?.branchId && !isAdmin;
@@ -139,9 +142,10 @@ export function AbsenceCalendar({
   /** Registering new absences — tied to payroll edit rules (3 months with edit_past). */
   const canRegisterInPeriod = useMemo(() => {
     if (viewPeriodDate > todayPeriod) return false;
+    if (isPayrollMonthFrozen(periods, viewMonth, viewYear)) return false;
     if (!canEditPast) return isCurrentPeriod;
     return viewPeriodDate >= minEditPeriod;
-  }, [viewPeriodDate, todayPeriod, minEditPeriod, canEditPast, isCurrentPeriod]);
+  }, [viewPeriodDate, todayPeriod, minEditPeriod, canEditPast, isCurrentPeriod, periods, viewMonth, viewYear]);
 
   const applyViewPeriod = (m: number, y: number) => {
     const target = new Date(y, m - 1, 1);

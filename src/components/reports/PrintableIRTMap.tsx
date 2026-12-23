@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import type { PayrollEntry } from '@/types/payroll';
 import type { Branch } from '@/types/branch';
@@ -31,15 +31,13 @@ export const PrintableIRTMap: React.FC<PrintableIRTMapProps> = ({
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Mapa-IRT-${periodLabel}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Mapa-IRT-${periodLabel}`); };
 
   // Calculate totals
   const totals = entries.reduce((acc, entry) => {
     const taxableAllowances = Math.max(0, entry.mealAllowance - 30000) + Math.max(0, entry.transportAllowance - 30000);
-    const grossTaxable = entry.baseSalary + taxableAllowances + entry.holidaySubsidy + 
+    const grossTaxable = entry.baseSalary + taxableAllowances + entry.holidaySubsidy +
+                         (entry.otherAllowances || 0) +
                          entry.thirteenthMonth + entry.overtimeNormal + entry.overtimeNight + entry.overtimeHoliday;
     
     return {
@@ -123,7 +121,7 @@ export const PrintableIRTMap: React.FC<PrintableIRTMapProps> = ({
               const taxableAllowances = Math.max(0, entry.mealAllowance - 30000) + Math.max(0, entry.transportAllowance - 30000);
               const subsidies = entry.holidaySubsidy + entry.thirteenthMonth;
               const overtime = entry.overtimeNormal + entry.overtimeNight + entry.overtimeHoliday;
-              const grossTaxable = entry.baseSalary + taxableAllowances + subsidies + overtime;
+              const grossTaxable = entry.baseSalary + taxableAllowances + subsidies + overtime + (entry.otherAllowances || 0);
               const netTaxable = grossTaxable - entry.inssEmployee;
               
               return (
@@ -169,7 +167,7 @@ export const PrintableIRTMap: React.FC<PrintableIRTMapProps> = ({
             </div>
             <div>
               <p>Rendimento Colectável Total: <strong>{formatAOA(totals.netTaxable)}</strong></p>
-              <p>Isentos de IRT (≤100.000 Kz): <strong>{entries.filter(e => e.irt === 0).length}</strong></p>
+              <p>Isentos de IRT (≤150.000 Kz): <strong>{entries.filter(e => e.irt === 0).length}</strong></p>
             </div>
             <div className="text-right">
               <p className="text-lg font-bold">Total IRT a Entregar à AGT:</p>
@@ -182,14 +180,17 @@ export const PrintableIRTMap: React.FC<PrintableIRTMapProps> = ({
         <div className="border border-black p-4 mb-6 text-xs">
           <h3 className="font-bold mb-2">Tabela de IRT (para referência)</h3>
           <div className="grid grid-cols-4 gap-2">
-            <p>≤ 100.000 Kz: Isento</p>
-            <p>100.001 - 150.000: 13%</p>
+            <p>≤ 150.000 Kz: Isento</p>
             <p>150.001 - 200.000: 16%</p>
             <p>200.001 - 300.000: 18%</p>
             <p>300.001 - 500.000: 19%</p>
             <p>500.001 - 1.000.000: 20%</p>
             <p>1.000.001 - 1.500.000: 21%</p>
-            <p>&gt; 1.500.000: 25%</p>
+            <p>1.500.001 - 2.000.000: 22%</p>
+            <p>2.000.001 - 2.500.000: 23%</p>
+            <p>2.500.001 - 5.000.000: 24%</p>
+            <p>5.000.001 - 10.000.000: 24,5%</p>
+            <p>&gt; 10.000.000: 25%</p>
           </div>
           <p className="mt-2 text-gray-600">Nota: Subsídios de alimentação e transporte são tributáveis apenas no excesso acima de 30.000 Kz cada.</p>
         </div>

@@ -19,7 +19,7 @@ import { useBranchStore } from '@/stores/branch-store';
 import { calculatePayroll, formatAOA } from '@/lib/angola-labor-law';
 import { useLanguage } from '@/lib/i18n';
 import type { Deduction, DeductionType, DeductionFormData } from '@/types/deduction';
-import { Wallet, Package, Plus, Trash2, CheckCircle, Pencil, Search, Info, AlertTriangle, MapPin, ListPlus, FileText } from 'lucide-react';
+import { Wallet, Package, Plus, Trash2, CheckCircle, Pencil, Search, Info, AlertTriangle, MapPin, ListPlus, FileText, FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { ATTENDANCE_PAGE } from '@/lib/page-layout';
@@ -33,6 +33,8 @@ import {
   ATTENDANCE_TBODY,
 } from '@/components/attendance/AttendanceTablePanel';
 import { useAuthStore } from '@/stores/auth-store';
+import { useSettingsStore } from '@/stores/settings-store';
+import { exportDeductionsRegisterToXlsx } from '@/lib/export-deductions-register';
 import { DeductionFormDialog } from '@/components/deductions/DeductionFormDialog';
 import { DeductionBatchRegister } from '@/components/deductions/DeductionBatchRegister';
 import { AdvanceRequestsPanel } from '@/components/deductions/AdvanceRequestsPanel';
@@ -57,6 +59,7 @@ const normalizeSearchText = (text: string) =>
 export default function Deductions() {
   const { t, language } = useLanguage();
   const { hasPermission } = useAuthStore();
+  const { settings } = useSettingsStore();
   const { deductions, updateDeduction, deleteDeduction } = useDeductionStore();
   const { periods } = usePayrollStore();
   const { employees } = useEmployeeStore();
@@ -79,6 +82,7 @@ export default function Deductions() {
   const [filterEmployee, setFilterEmployee] = useState<string>('all');
   const [filterBranch, setFilterBranch] = useState<string>('all');
   const [manualOverride, setManualOverride] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   /** Explicit monthly prestação on edit — must NOT be recomputed as total÷installments. */
   const [editMonthlyPrestacao, setEditMonthlyPrestacao] = useState(0);
   const [formData, setFormData] = useState<DeductionFormData>({
@@ -318,7 +322,7 @@ export default function Deductions() {
     const newRemainingAmount = Math.max(0, editingDeduction.remainingAmount);
     
     const patch: Partial<Deduction> = {
-      employeeId: formData.employeeId,
+      employeeId: editingDeduction.installmentsPaid > 0 ? editingDeduction.employeeId : formData.employeeId,
       type: formData.type as DeductionType,
       description: formData.description,
       totalAmount: formData.totalAmount,
@@ -459,6 +463,64 @@ export default function Deductions() {
     setFilterBranch('all');
   };
 
+  const handleExportExcel = async () => {
+    if (filteredDeductions.length === 0) {
+      toast.error(ptLang ? 'Nenhuma dedução para exportar' : 'No deductions to export');
+      return;
+    }
+    const selectedEmployee = filterEmployee !== 'all'
+      ? employees.find((e) => e.id === filterEmployee)
+      : undefined;
+    const selectedEmployeeName = selectedEmployee
+      ? `${selectedEmployee.firstName} ${selectedEmployee.lastName}`.trim()
+      : undefined;
+    const statusLabel =
+      filterStatus === 'pending'
+        ? (ptLang ? 'Em curso' : 'In progress')
+        : filterStatus === 'exited'
+          ? (ptLang ? 'Ex-funcionários' : 'Left company')
+          : filterStatus === 'paid'
+            ? (ptLang ? 'Pagos' : 'Paid')
+            : (ptLang ? 'Todos os estados' : 'All statuses');
+    const typeLabel =
+      filterType === 'all'
+        ? (ptLang ? 'Todos os tipos' : 'All types')
+        : getDeductionTypeLabel(filterType as DeductionType, language);
+    const branchLabel =
+      filterBranch === 'all'
+        ? (ptLang ? 'Todas as filiais' : 'All branches')
+        : (allBranches.find((b) => b.id === filterBranch)?.name || filterBranch);
+
+    setIsExportingExcel(true);
+    try {
+      await exportDeductionsRegisterToXlsx({
+        deductions: filteredDeductions,
+        employees,
+        branches: allBranches,
+        periods,
+        monthNames,
+        language,
+        companyName: settings.companyName,
+        companyNif: settings.nif,
+        companyAddress: [settings.address, settings.city].filter(Boolean).join(', '),
+        selectedEmployeeName,
+        filters: {
+          typeLabel,
+          statusLabel,
+          employeeLabel: selectedEmployeeName || (ptLang ? 'Todos os funcionários' : 'All employees'),
+          branchLabel,
+          searchLabel: searchQuery.trim(),
+        },
+      });
+      toast.success(ptLang ? 'Excel de descontos exportado' : 'Deductions Excel exported');
+    } catch (error) {
+      console.error('[Deductions] Excel export failed:', error);
+      toast.error(ptLang ? 'Não foi possível exportar o Excel' : 'Could not export Excel');
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   const deductionTypes: { value: DeductionType; icon: typeof Wallet }[] = [
     { value: 'salary_advance', icon: Wallet },
     { value: 'warehouse_loss', icon: Package },
@@ -467,7 +529,14 @@ export default function Deductions() {
     { value: 'other', icon: Wallet },
   ];
 
-  const activeEmployees = useMemo(() => employees.filter(e => e.status === 'active'), [employees]);
+  const activeEmployees = useMemo(() => employees.filter(e => e.status === 'active' || e.status === 'on_leave'), [employees]);
+  const filterEmployees = useMemo(
+    () =>
+      [...employees].sort((a, b) =>
+        `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`, 'pt')
+      ),
+    [employees]
+  );
 
   // Inline form fields
   const deductionFormFields = (
@@ -794,9 +863,10 @@ export default function Deductions() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{ptLang ? 'Todos funcionários' : 'All employees'}</SelectItem>
-                {activeEmployees.map((emp) => (
+                {filterEmployees.map((emp) => (
                   <SelectItem key={emp.id} value={emp.id}>
                     {emp.firstName} {emp.lastName}
+                    {emp.status === 'terminated' ? (ptLang ? ' (saído)' : ' (left)') : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -823,23 +893,37 @@ export default function Deductions() {
               </Button>
             )}
 
-            {hasPermission('deductions.create') && (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-xs ml-auto shrink-0"
-                  onClick={handleOpenBatchRegister}
-                >
-                  <ListPlus className="h-3.5 w-3.5 mr-1" />
-                  {ptLang ? 'Registar em lote' : 'Batch register'}
-                </Button>
-                <Button size="sm" className="h-8 text-xs shrink-0" onClick={handleOpenAddDeduction}>
-                  <Plus className="h-3.5 w-3.5 mr-1" />
-                  {addDeductionLabel}
-                </Button>
-              </>
-            )}
+            <div className="ml-auto flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs shrink-0"
+                onClick={() => void handleExportExcel()}
+                disabled={isExportingExcel}
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 mr-1" />
+                {isExportingExcel
+                  ? (ptLang ? 'A exportar...' : 'Exporting...')
+                  : (ptLang ? 'Excel' : 'Excel')}
+              </Button>
+              {hasPermission('deductions.create') && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 text-xs shrink-0"
+                    onClick={handleOpenBatchRegister}
+                  >
+                    <ListPlus className="h-3.5 w-3.5 mr-1" />
+                    {ptLang ? 'Registar em lote' : 'Batch register'}
+                  </Button>
+                  <Button size="sm" className="h-8 text-xs shrink-0" onClick={handleOpenAddDeduction}>
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    {addDeductionLabel}
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
         </div>
 

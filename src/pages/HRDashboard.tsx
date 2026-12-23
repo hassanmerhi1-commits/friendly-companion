@@ -28,6 +28,22 @@ import { buildEmployeeSalaryHistory, buildSalaryComparison, calculateTermination
 import { EmployeeSalaryHistoryReport } from "@/components/reports/EmployeeSalaryHistoryReport";
 import { SalaryComparisonReport } from "@/components/reports/SalaryComparisonReport";
 import { TerminationDialog } from "@/components/hr/TerminationDialog";
+import { ConfirmTerminationDialog } from "@/components/hr/ConfirmTerminationDialog";
+import { printTerminationLetter } from "@/lib/print-termination-letter";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import type { Employee } from "@/types/employee";
+import { useDeductionStore } from "@/stores/deduction-store";
+import { useLoanStore } from "@/stores/loan-store";
+import type { TerminationRecord } from "@/types/hr";
 import { EmployeeSearchSelect } from "@/components/EmployeeSearchSelect";
 import { SalaryAdjustmentsList } from "@/components/hr/SalaryAdjustmentsList";
 import { DisciplinaryRecordDialog } from "@/components/hr/DisciplinaryRecordDialog";
@@ -51,7 +67,7 @@ import {
   ArrowRightLeft,
 } from "lucide-react";
 import type { TerminationReason } from "@/types/hr";
-import { useReactToPrint } from "react-to-print";
+import { printElement } from "@/lib/print";
 import { useAuthStore } from "@/stores/auth-store";
 import { HR_TAB_PERMISSION } from "@/lib/permissions-catalog";
 import { toast } from "sonner";
@@ -62,14 +78,29 @@ export default function HRDashboard() {
   const { employees } = useEmployeeStore();
   const { periods, entries } = usePayrollStore();
   const { branches } = useBranchStore();
-  const { loadHRData, salaryAdjustments, terminations, reverseTermination } = useHRStore();
+  const { loadHRData, salaryAdjustments, terminations, reverseTermination, getPendingTerminations, updatePendingTermination, rejectTermination } = useHRStore();
+  const { loadDeductions } = useDeductionStore();
+  const { loadLoans } = useLoanStore();
   const { records: disciplinaryRecords, loadRecords: loadDisciplinaryRecords, getActiveRecordsByEmployee } = useDisciplinaryStore();
   
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("");
   const [terminationDate, setTerminationDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [terminationReason, setTerminationReason] = useState<TerminationReason>('voluntary');
   const [unusedLeaveDays, setUnusedLeaveDays] = useState<number>(0);
+  const [amountsEdited, setAmountsEdited] = useState(false);
+  const [manualAmounts, setManualAmounts] = useState({
+    severancePay: 0,
+    proportionalLeave: 0,
+    proportional13th: 0,
+    proportionalHolidaySubsidy: 0,
+    noticeCompensation: 0,
+    unusedLeaveCompensation: 0,
+  });
+  const keepManualRef = useRef(false);
   const [showTerminationDialog, setShowTerminationDialog] = useState(false);
+  const [confirmRecord, setConfirmRecord] = useState<TerminationRecord | null>(null);
+  const [editingPendingId, setEditingPendingId] = useState<string | null>(null);
+  const [reactivateTarget, setReactivateTarget] = useState<Employee | null>(null);
   const [showDisciplinaryDialog, setShowDisciplinaryDialog] = useState(false);
   const [activeTab, setActiveTab] = useState<
     "termination" | "disciplinary" | "adjustments" | "history" | "comparison" | "transfer"
@@ -84,17 +115,15 @@ export default function HRDashboard() {
   useEffect(() => {
     loadHRData();
     loadDisciplinaryRecords();
+    void loadDeductions();
+    void loadLoans();
     const unsubscribe = initDisciplinaryStoreSync();
     return () => unsubscribe?.();
-  }, [loadHRData, loadDisciplinaryRecords]);
+  }, [loadHRData, loadDisciplinaryRecords, loadDeductions, loadLoans]);
 
-  const handlePrintHistory = useReactToPrint({
-    contentRef: historyReportRef,
-  });
+  const handlePrintHistory = () => { void printElement(historyReportRef.current, "Historico-Salarial"); };
 
-  const handlePrintComparison = useReactToPrint({
-    contentRef: comparisonReportRef,
-  });
+  const handlePrintComparison = () => { void printElement(comparisonReportRef.current, "Comparacao-Salarial"); };
 
   const activeEmployees = employees.filter(e => e.status === 'active');
   const selectedEmployee = employees.find(e => e.id === selectedEmployeeId);
@@ -123,6 +152,63 @@ export default function HRDashboard() {
       unusedLeaveDays
     );
   }, [selectedEmployee, entries, periods, terminationDate, terminationReason, unusedLeaveDays]);
+
+  useEffect(() => {
+    if (keepManualRef.current) {
+      keepManualRef.current = false;
+      return;
+    }
+    if (editingPendingId) return;
+    setAmountsEdited(false);
+  }, [selectedEmployeeId, terminationDate, terminationReason, editingPendingId]);
+
+  useEffect(() => {
+    if (!terminationPackage || amountsEdited) return;
+    setManualAmounts({
+      severancePay: terminationPackage.severancePay,
+      proportionalLeave: terminationPackage.proportionalLeave,
+      proportional13th: terminationPackage.proportional13th,
+      proportionalHolidaySubsidy: terminationPackage.proportionalHolidaySubsidy,
+      noticeCompensation: terminationPackage.noticeCompensation,
+      unusedLeaveCompensation: terminationPackage.unusedLeaveCompensation,
+    });
+  }, [terminationPackage, amountsEdited]);
+
+  const effectivePackage = useMemo(() => {
+    if (!terminationPackage) return null;
+    const totalPackage =
+      manualAmounts.severancePay +
+      manualAmounts.proportionalLeave +
+      manualAmounts.proportional13th +
+      manualAmounts.proportionalHolidaySubsidy +
+      manualAmounts.noticeCompensation +
+      manualAmounts.unusedLeaveCompensation;
+    return { ...terminationPackage, ...manualAmounts, totalPackage };
+  }, [terminationPackage, manualAmounts]);
+
+  const setPackageAmount = (
+    field: keyof typeof manualAmounts,
+    value: number
+  ) => {
+    setAmountsEdited(true);
+    setManualAmounts((current) => ({
+      ...current,
+      [field]: Math.max(0, Number.isFinite(value) ? value : 0),
+    }));
+  };
+
+  const restoreLegalPackage = () => {
+    if (!terminationPackage) return;
+    setAmountsEdited(false);
+    setManualAmounts({
+      severancePay: terminationPackage.severancePay,
+      proportionalLeave: terminationPackage.proportionalLeave,
+      proportional13th: terminationPackage.proportional13th,
+      proportionalHolidaySubsidy: terminationPackage.proportionalHolidaySubsidy,
+      noticeCompensation: terminationPackage.noticeCompensation,
+      unusedLeaveCompensation: terminationPackage.unusedLeaveCompensation,
+    });
+  };
 
   // Dashboard stats
   const stats = useMemo(() => {
@@ -157,14 +243,95 @@ export default function HRDashboard() {
     // Reset form after successful termination
     setSelectedEmployeeId("");
     setUnusedLeaveDays(0);
+    setAmountsEdited(false);
+    setEditingPendingId(null);
+    setShowTerminationDialog(false);
+  };
+
+  const startEditPending = (record: TerminationRecord) => {
+    keepManualRef.current = true;
+    setAmountsEdited(true);
+    setManualAmounts({
+      severancePay: record.severancePay || 0,
+      proportionalLeave: record.proportionalLeave || 0,
+      proportional13th: record.proportional13th || 0,
+      proportionalHolidaySubsidy: record.proportionalHolidaySubsidy || 0,
+      noticeCompensation: record.noticeCompensation || 0,
+      unusedLeaveCompensation: record.unusedLeaveCompensation || 0,
+    });
+    setSelectedEmployeeId(record.employeeId);
+    setTerminationDate(record.terminationDate);
+    setTerminationReason(record.reason);
+    setUnusedLeaveDays(record.unusedLeaveDays || 0);
+    setEditingPendingId(record.id);
+    setConfirmRecord(null);
+    setShowTerminationDialog(false);
+  };
+
+  const handleSavePendingEdit = async () => {
+    if (!editingPendingId || !selectedEmployee || !effectivePackage) return;
+    if (!hasPermission("hr.edit")) {
+      toast.error(pt ? "Sem permissão para editar o pedido" : "No permission to edit the request");
+      return;
+    }
+    const result = await updatePendingTermination(editingPendingId, {
+      terminationDate,
+      reason: terminationReason,
+      yearsOfService: effectivePackage.yearsOfService,
+      finalBaseSalary: selectedEmployee.baseSalary,
+      severancePay: effectivePackage.severancePay,
+      proportionalLeave: effectivePackage.proportionalLeave,
+      proportional13th: effectivePackage.proportional13th,
+      proportionalHolidaySubsidy: effectivePackage.proportionalHolidaySubsidy,
+      noticePeriodDays: effectivePackage.noticePeriodDays,
+      noticeCompensation: effectivePackage.noticeCompensation,
+      unusedLeaveDays,
+      unusedLeaveCompensation: effectivePackage.unusedLeaveCompensation,
+      totalPackage: effectivePackage.totalPackage,
+      grossPackage: effectivePackage.totalPackage,
+    });
+    if (result.success) {
+      toast.success(pt ? "Pedido actualizado." : "Request updated.");
+      handleTerminationSuccess();
+    } else {
+      toast.error(result.error || (pt ? "Erro ao actualizar o pedido" : "Error updating the request"));
+    }
+  };
+
+  const handleDeletePending = async (record: TerminationRecord) => {
+    if (!hasPermission("hr.delete") && !hasPermission("hr.edit")) {
+      toast.error(pt ? "Sem permissão para eliminar o pedido" : "No permission to delete the request");
+      return;
+    }
+    const result = await rejectTermination(record.id, currentUser?.name || "System");
+    if (result.success) {
+      toast.success(pt ? "Pedido eliminado. O colaborador continua activo." : "Request deleted. The employee stays active.");
+      if (editingPendingId === record.id) handleTerminationSuccess();
+    } else {
+      toast.error(result.error || (pt ? "Erro ao eliminar o pedido" : "Error deleting the request"));
+    }
   };
 
   const canOpenHrTab = (id: string) => {
     const perm = HR_TAB_PERMISSION[id];
     return !perm || hasPermission(perm);
   };
+
+  useEffect(() => {
+    if (!canOpenHrTab(activeTab)) {
+      const next = (["termination", "disciplinary", "adjustments", "history", "comparison", "transfer"] as const).find((id) =>
+        canOpenHrTab(id)
+      );
+      if (next) setActiveTab(next);
+    }
+  }, [activeTab, hasPermission]);
   const tabItems = [
-    { id: "termination" as const, icon: UserX, label: pt ? "Rescisão" : "Termination" },
+    {
+      id: "termination" as const,
+      icon: UserX,
+      label: pt ? "Rescisão" : "Termination",
+      badge: getPendingTerminations().length > 0 ? getPendingTerminations().length : undefined,
+    },
     {
       id: "disciplinary" as const,
       icon: FileWarning,
@@ -279,6 +446,66 @@ export default function HRDashboard() {
           <div className="flex-1 min-h-0 overflow-auto overscroll-contain p-3">
           {activeTab === "termination" && (
             <div className="space-y-3">
+            {getPendingTerminations().length > 0 && (
+              <Card className="shadow-sm">
+                <CardHeader className="py-3 px-4">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                    {pt ? "Rescisões a confirmar" : "Terminations awaiting confirmation"}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{pt ? "Colaborador" : "Employee"}</TableHead>
+                        <TableHead>{pt ? "Pedido por" : "Requested by"}</TableHead>
+                        <TableHead>{pt ? "Data" : "Date"}</TableHead>
+                        <TableHead></TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {getPendingTerminations().map((record) => (
+                        <TableRow key={record.id}>
+                          <TableCell className="font-medium">{record.employeeName}</TableCell>
+                          <TableCell>{record.requestedBy || "—"}</TableCell>
+                          <TableCell>{new Date(record.terminationDate).toLocaleDateString()}</TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => startEditPending(record)}
+                                disabled={!hasPermission("hr.edit")}
+                              >
+                                {pt ? "Editar" : "Edit"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void handleDeletePending(record)}
+                                disabled={!hasPermission("hr.delete") && !hasPermission("hr.edit")}
+                              >
+                                {pt ? "Eliminar" : "Delete"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setConfirmRecord(record)}
+                                disabled={!hasPermission("hr.termination_approve") && !hasPermission("hr.edit")}
+                              >
+                                {pt ? "Rever" : "Review"}
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            )}
+
             {stats.contractsEndingSoon.length > 0 && (
               <AttendanceTablePanel
                 toolbar={
@@ -341,6 +568,7 @@ export default function HRDashboard() {
                       employees={activeEmployees}
                       value={selectedEmployeeId}
                       onSelect={setSelectedEmployeeId}
+                      disabled={!!editingPendingId}
                     />
                   </div>
 
@@ -420,48 +648,55 @@ export default function HRDashboard() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="px-4 pb-4">
-                  {terminationPackage ? (
+                  {effectivePackage ? (
                     <div className="space-y-4">
                       <div className="grid grid-cols-2 gap-4">
                         <div className="p-4 bg-muted rounded-lg">
                           <p className="text-sm text-muted-foreground">
                             {language === 'pt' ? 'Anos de Serviço' : 'Years of Service'}
                           </p>
-                          <p className="text-xl font-bold">{terminationPackage.yearsOfService.toFixed(1)}</p>
+                          <p className="text-xl font-bold">{effectivePackage.yearsOfService.toFixed(1)}</p>
                         </div>
                         <div className="p-4 bg-muted rounded-lg">
                           <p className="text-sm text-muted-foreground">
                             {language === 'pt' ? 'Período de Aviso' : 'Notice Period'}
                           </p>
-                          <p className="text-xl font-bold">{terminationPackage.noticePeriodDays} {language === 'pt' ? 'dias' : 'days'}</p>
+                          <p className="text-xl font-bold">{effectivePackage.noticePeriodDays} {language === 'pt' ? 'dias' : 'days'}</p>
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <div className="flex justify-between py-2 border-b">
-                          <span>{language === 'pt' ? 'Indemnização' : 'Severance'}</span>
-                          <span className="font-medium">{formatAOA(terminationPackage.severancePay)}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b">
-                          <span>{language === 'pt' ? 'Férias Proporcionais' : 'Proportional Leave'}</span>
-                          <span className="font-medium">{formatAOA(terminationPackage.proportionalLeave)}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b">
-                          <span>{language === 'pt' ? '13º Proporcional' : 'Proportional 13th'}</span>
-                          <span className="font-medium">{formatAOA(terminationPackage.proportional13th)}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b">
-                          <span>{language === 'pt' ? 'Subsídio de Férias' : 'Holiday Subsidy'}</span>
-                          <span className="font-medium">{formatAOA(terminationPackage.proportionalHolidaySubsidy)}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b">
-                          <span>{language === 'pt' ? 'Compensação de Aviso' : 'Notice Compensation'}</span>
-                          <span className="font-medium">{formatAOA(terminationPackage.noticeCompensation)}</span>
-                        </div>
-                        <div className="flex justify-between py-2 border-b">
-                          <span>{language === 'pt' ? 'Férias Não Gozadas' : 'Unused Leave'}</span>
-                          <span className="font-medium">{formatAOA(terminationPackage.unusedLeaveCompensation)}</span>
-                        </div>
+                      <div className="space-y-1">
+                        {(
+                          [
+                            ['severancePay', pt ? 'Indemnização' : 'Severance'],
+                            ['proportionalLeave', pt ? 'Férias proporcionais' : 'Proportional leave'],
+                            ['proportional13th', pt ? 'Subsídio de Natal' : 'Christmas subsidy'],
+                            ['proportionalHolidaySubsidy', pt ? 'Subsídio de férias' : 'Holiday subsidy'],
+                            ['noticeCompensation', pt ? 'Compensação de aviso' : 'Notice compensation'],
+                            ['unusedLeaveCompensation', pt ? 'Férias não gozadas' : 'Unused leave'],
+                          ] as const
+                        ).map(([field, label]) => (
+                          <div key={field} className="flex items-center justify-between gap-2 py-1.5 border-b">
+                            <span className="text-sm">{label}</span>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="1"
+                              className="h-8 w-36 text-right text-xs"
+                              value={manualAmounts[field]}
+                              onChange={(e) => setPackageAmount(field, Number(e.target.value))}
+                            />
+                          </div>
+                        ))}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={restoreLegalPackage}
+                        >
+                          {pt ? 'Repor cálculo da lei' : 'Restore legal calculation'}
+                        </Button>
                       </div>
 
                       <div className="p-4 bg-primary/10 rounded-lg">
@@ -470,7 +705,7 @@ export default function HRDashboard() {
                             {language === 'pt' ? 'TOTAL A PAGAR' : 'TOTAL TO PAY'}
                           </span>
                           <span className="text-2xl font-bold text-primary">
-                            {formatAOA(terminationPackage.totalPackage)}
+                            {formatAOA(effectivePackage.totalPackage)}
                           </span>
                         </div>
                       </div>
@@ -483,19 +718,38 @@ export default function HRDashboard() {
                             toast.error(pt ? "Sem permissão para processar rescisões" : "No permission to process terminations");
                             return;
                           }
+                          if (editingPendingId) {
+                            void handleSavePendingEdit();
+                            return;
+                          }
+                          if (selectedEmployee && getPendingTerminations().some((t) => t.employeeId === selectedEmployee.id)) {
+                            toast.error(pt ? "Já existe um pedido pendente para este colaborador." : "There is already a pending request for this employee.");
+                            return;
+                          }
                           setShowTerminationDialog(true);
                         }}
                         disabled={!hasPermission("hr.edit")}
                       >
                         <CheckCircle className="h-3.5 w-3.5 mr-1" />
-                        {pt ? "Processar Rescisão" : "Process Termination"}
+                        {editingPendingId
+                          ? (pt ? "Guardar alterações" : "Save changes")
+                          : (pt ? "Pedir Rescisão" : "Request Termination")}
                         <ArrowRight className="h-3.5 w-3.5 ml-1" />
                       </Button>
+                      {editingPendingId && (
+                        <Button
+                          variant="outline"
+                          className="w-full h-8 text-xs"
+                          onClick={handleTerminationSuccess}
+                        >
+                          {pt ? "Cancelar edição" : "Cancel edit"}
+                        </Button>
+                      )}
 
                       <div className="text-xs text-muted-foreground text-center">
                         {language === 'pt' 
-                          ? '* Valores calculados com base na Lei Geral do Trabalho de Angola' 
-                          : '* Values calculated based on Angola General Labor Law'}
+                          ? '* Lei 12/23: férias 2 dias/mês completo, Natal e subsídio de férias 50%, meses completos' 
+                          : '* Lei 12/23: leave 2 days/complete month, Christmas and holiday subsidy 50%, complete months only'}
                       </div>
                     </div>
                   ) : (
@@ -513,22 +767,45 @@ export default function HRDashboard() {
               const terminatedEmployees = employees.filter(e => e.status === 'terminated');
               if (terminatedEmployees.length === 0) return null;
               
-              const handleReactivate = async (emp: typeof terminatedEmployees[0]) => {
-                if (!hasPermission('hr.edit')) {
-                  toast.error(language === 'pt' ? 'Sem permissão' : 'No permission');
-                  return;
-                }
-                const result = await reverseTermination(emp.id, currentUser?.name || 'System');
-                if (result.success) {
-                  toast.success(language === 'pt' 
-                    ? `${emp.firstName} ${emp.lastName} reactivado com sucesso!` 
-                    : `${emp.firstName} ${emp.lastName} reactivated successfully!`
-                  );
-                } else {
-                  toast.error(result.error || 'Error');
+              const handlePrintTerminatedLetter = async (emp: typeof terminatedEmployees[0]) => {
+                const termRecord = terminations.find(
+                  (t) => t.employeeId === emp.id && (t.status || "completed") === "completed"
+                );
+                try {
+                  let settlement;
+                  if (termRecord?.settlementJson) {
+                    try {
+                      settlement = JSON.parse(termRecord.settlementJson);
+                    } catch {
+                      settlement = undefined;
+                    }
+                  }
+                  await printTerminationLetter({
+                    employee: emp,
+                    terminationDate: termRecord?.terminationDate || emp.exitDate || new Date().toISOString().slice(0, 10),
+                    terminationReason: (termRecord?.reason || emp.exitReason || "voluntary") as TerminationReason,
+                    terminationPackage: {
+                      yearsOfService: termRecord?.yearsOfService || 0,
+                      severancePay: termRecord?.severancePay || 0,
+                      proportionalLeave: termRecord?.proportionalLeave || 0,
+                      proportional13th: termRecord?.proportional13th || 0,
+                      proportionalHolidaySubsidy: termRecord?.proportionalHolidaySubsidy || 0,
+                      noticePeriodDays: termRecord?.noticePeriodDays || 0,
+                      noticeCompensation: termRecord?.noticeCompensation || 0,
+                      unusedLeaveCompensation: termRecord?.unusedLeaveCompensation || 0,
+                      totalPackage: termRecord?.grossPackage || termRecord?.totalPackage || 0,
+                    },
+                    reasonDetails: termRecord?.reasonDetails || emp.exitNote,
+                    processedBy: termRecord?.confirmedBy || termRecord?.processedBy || emp.exitProcessedBy || currentUser?.name || "",
+                    language,
+                    settlement,
+                  });
+                } catch (error) {
+                  console.error("Error printing termination letter:", error);
+                  toast.error(pt ? "Não foi possível imprimir a carta." : "Could not print the letter.");
                 }
               };
-              
+
               return (
                 <Card className="shadow-sm">
                   <CardHeader className="py-3 px-4">
@@ -550,7 +827,9 @@ export default function HRDashboard() {
                       </TableHeader>
                       <TableBody>
                         {terminatedEmployees.map(emp => {
-                          const termRecord = terminations.find(t => t.employeeId === emp.id);
+                          const termRecord = terminations.find(
+                            (t) => t.employeeId === emp.id && (t.status || "completed") === "completed"
+                          );
                           const reasonLabels: Record<string, string> = {
                             voluntary: language === 'pt' ? 'Voluntária' : 'Voluntary',
                             dismissal: language === 'pt' ? 'Despedimento' : 'Dismissal',
@@ -573,15 +852,31 @@ export default function HRDashboard() {
                                 </Badge>
                               </TableCell>
                               <TableCell>
-                                <Button 
-                                  size="sm" 
-                                  variant="outline"
-                                  onClick={() => handleReactivate(emp)}
-                                  disabled={!hasPermission('hr.edit')}
-                                >
-                                  <RotateCcw className="h-4 w-4 mr-1" />
-                                  {language === 'pt' ? 'Reactivar' : 'Reactivate'}
-                                </Button>
+                                <div className="flex justify-end gap-1">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => void handlePrintTerminatedLetter(emp)}
+                                  >
+                                    <Printer className="h-4 w-4 mr-1" />
+                                    {language === 'pt' ? 'Carta' : 'Letter'}
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    onClick={() => {
+                                      if (!hasPermission('hr.edit')) {
+                                        toast.error(language === 'pt' ? 'Sem permissão' : 'No permission');
+                                        return;
+                                      }
+                                      setReactivateTarget(emp);
+                                    }}
+                                    disabled={!hasPermission('hr.edit')}
+                                  >
+                                    <RotateCcw className="h-4 w-4 mr-1" />
+                                    {language === 'pt' ? 'Reactivar' : 'Reactivate'}
+                                  </Button>
+                                </div>
                               </TableCell>
                             </TableRow>
                           );
@@ -641,7 +936,7 @@ export default function HRDashboard() {
       </div>
 
       {/* Termination Dialog */}
-      {selectedEmployee && terminationPackage && (
+      {selectedEmployee && effectivePackage && (
         <TerminationDialog
           open={showTerminationDialog}
           onOpenChange={setShowTerminationDialog}
@@ -649,10 +944,62 @@ export default function HRDashboard() {
           terminationDate={terminationDate}
           terminationReason={terminationReason}
           unusedLeaveDays={unusedLeaveDays}
-          terminationPackage={terminationPackage}
+          terminationPackage={effectivePackage}
           onSuccess={handleTerminationSuccess}
         />
       )}
+
+      <ConfirmTerminationDialog
+        open={!!confirmRecord}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRecord(null);
+        }}
+        record={confirmRecord}
+        onEdit={startEditPending}
+      />
+
+      <AlertDialog open={!!reactivateTarget} onOpenChange={(open) => { if (!open) setReactivateTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pt ? "Confirmar reactivação" : "Confirm reactivation"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {reactivateTarget
+                ? (pt
+                  ? `Isto vai reactivar ${reactivateTarget.firstName} ${reactivateTarget.lastName} e repor as dívidas da rescisão. Confirma?`
+                  : `This will reactivate ${reactivateTarget.firstName} ${reactivateTarget.lastName} and restore termination debts. Continue?`)
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{pt ? "Cancelar" : "Cancel"}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const emp = reactivateTarget;
+                setReactivateTarget(null);
+                if (!emp) return;
+                void (async () => {
+                  if (!hasPermission("hr.edit")) {
+                    toast.error(pt ? "Sem permissão" : "No permission");
+                    return;
+                  }
+                  const result = await reverseTermination(emp.id, currentUser?.name || "System");
+                  if (result.success) {
+                    toast.success(pt
+                      ? `${emp.firstName} ${emp.lastName} reactivado com sucesso!`
+                      : `${emp.firstName} ${emp.lastName} reactivated successfully!`);
+                  } else {
+                    toast.error(result.error || "Error");
+                  }
+                })();
+              }}
+            >
+              {pt ? "Reactivar" : "Reactivate"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Disciplinary Record Dialog */}
       <DisciplinaryRecordDialog

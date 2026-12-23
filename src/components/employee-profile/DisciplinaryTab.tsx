@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { pt } from 'date-fns/locale';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -108,21 +108,9 @@ export function DisciplinaryTab({ employeeId }: DisciplinaryTabProps) {
     },
   ];
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: printingRecord
-      ? `${DISCIPLINARY_TYPE_LABELS[printingRecord.type]}_${printingRecord.id}`
-      : 'Documento',
-    onAfterPrint: () => setPrintingRecord(null),
-  });
+  const handlePrint = () => { void printElement(printRef.current, printingRecord ? `${DISCIPLINARY_TYPE_LABELS[printingRecord.type]}_${printingRecord.id}` : "Disciplinar"); };
 
-  const handlePrintHistory = useReactToPrint({
-    contentRef: historyPrintRef,
-    documentTitle: employee
-      ? `Historico_Disciplinar_${employee.firstName}_${employee.lastName}`
-      : 'Historico_Disciplinar',
-    onAfterPrint: () => setPrintingHistory(false),
-  });
+  const handlePrintHistory = () => { void printElement(historyPrintRef.current, employee ? `Historico_Disciplinar_${employee.firstName}_${employee.lastName}` : "Historico_Disciplinar"); };
 
   const handlePrintDocument = (record: DisciplinaryRecord) => {
     setPrintingRecord(record);

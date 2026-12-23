@@ -4,6 +4,7 @@
  */
 
 export type TerminationReason = 'voluntary' | 'dismissal' | 'contract_end' | 'retirement' | 'mutual_agreement';
+export type TerminationStatus = 'pending' | 'completed' | 'rejected';
 export type AdjustmentType = 'raise' | 'promotion' | 'demotion' | 'correction' | 'annual_review';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
@@ -29,6 +30,22 @@ export interface TerminationRecord {
   unusedLeaveDays: number;
   unusedLeaveCompensation: number;
   totalPackage: number;
+
+  /** pending = waiting for a second user; completed = employee already terminated. */
+  status?: TerminationStatus;
+  requestedBy?: string;
+  requestedById?: string;
+  requestedAt?: string;
+  confirmedBy?: string;
+  confirmedById?: string;
+  confirmedAt?: string;
+  grossPackage?: number;
+  debtDeducted?: number;
+  netPackage?: number;
+  writtenAgreement?: boolean;
+  agreementNote?: string;
+  /** JSON snapshot of debts deducted at confirmation. */
+  settlementJson?: string;
   
   // Processing info
   processedBy: string;
@@ -67,6 +84,7 @@ export interface SalaryAdjustment {
   requestedAt: string;
   approvedBy?: string;
   approvedAt?: string;
+  appliedAt?: string;
   rejectedBy?: string;
   rejectedAt?: string;
   rejectionReason?: string;

@@ -1476,6 +1476,19 @@ function runMigrations() {
     addColumnIfMissing('employees', 'paused_benefits', "ALTER TABLE employees ADD COLUMN paused_benefits TEXT");
 
     addColumnIfMissing('terminations', 'is_light_exit', "ALTER TABLE terminations ADD COLUMN is_light_exit INTEGER DEFAULT 0");
+    addColumnIfMissing('terminations', 'status', "ALTER TABLE terminations ADD COLUMN status TEXT DEFAULT 'completed'");
+    addColumnIfMissing('terminations', 'requested_by', "ALTER TABLE terminations ADD COLUMN requested_by TEXT");
+    addColumnIfMissing('terminations', 'requested_by_id', "ALTER TABLE terminations ADD COLUMN requested_by_id TEXT");
+    addColumnIfMissing('terminations', 'requested_at', "ALTER TABLE terminations ADD COLUMN requested_at TEXT");
+    addColumnIfMissing('terminations', 'confirmed_by', "ALTER TABLE terminations ADD COLUMN confirmed_by TEXT");
+    addColumnIfMissing('terminations', 'confirmed_by_id', "ALTER TABLE terminations ADD COLUMN confirmed_by_id TEXT");
+    addColumnIfMissing('terminations', 'confirmed_at', "ALTER TABLE terminations ADD COLUMN confirmed_at TEXT");
+    addColumnIfMissing('terminations', 'gross_package', "ALTER TABLE terminations ADD COLUMN gross_package REAL DEFAULT 0");
+    addColumnIfMissing('terminations', 'debt_deducted', "ALTER TABLE terminations ADD COLUMN debt_deducted REAL DEFAULT 0");
+    addColumnIfMissing('terminations', 'net_package', "ALTER TABLE terminations ADD COLUMN net_package REAL DEFAULT 0");
+    addColumnIfMissing('terminations', 'written_agreement', "ALTER TABLE terminations ADD COLUMN written_agreement INTEGER DEFAULT 0");
+    addColumnIfMissing('terminations', 'agreement_note', "ALTER TABLE terminations ADD COLUMN agreement_note TEXT");
+    addColumnIfMissing('terminations', 'settlement_json', "ALTER TABLE terminations ADD COLUMN settlement_json TEXT");
     
     // Branch columns
     addColumnIfMissing('branches', 'code', "ALTER TABLE branches ADD COLUMN code TEXT");
@@ -1879,6 +1892,7 @@ function runMigrations() {
       );
     `);
     console.log('Migration: Ensured salary_adjustments table exists');
+    addColumnIfMissing('salary_adjustments', 'applied_at', "ALTER TABLE salary_adjustments ADD COLUMN applied_at TEXT");
 
     db.exec(`
       CREATE TABLE IF NOT EXISTS branch_transfers (

@@ -9,6 +9,7 @@ import { usePayrollStore } from '@/stores/payroll-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { useLanguage } from '@/lib/i18n';
 import { buildBulkEntriesFromDailyMarks } from '@/lib/daily-attendance-aggregate';
+import { getTargetPayrollMonthForDate, isPayrollMonthFrozen } from '@/lib/payroll-cycle';
 import { Upload, Check, X, FileJson, Building2, Inbox } from 'lucide-react';
 import { toast } from 'sonner';
 import { parseISO } from 'date-fns';
@@ -109,6 +110,16 @@ export function BranchAttendanceImport({ onImported, compact }: BranchAttendance
     setImporting(true);
 
     try {
+      const targetMonth = getTargetPayrollMonthForDate(data.date, periods);
+      if (targetMonth && isPayrollMonthFrozen(periods, targetMonth.month, targetMonth.year)) {
+        toast.error(
+          pt
+            ? 'Nao e possivel importar presencas para um mes de folha aprovado ou pago.'
+            : 'Cannot import attendance into an approved or paid payroll month.'
+        );
+        return;
+      }
+
       const markedBy = currentUser?.id || 'branch-import';
       const employeeIds = [...new Set(data.entries.map((e) => e.employeeId))];
 

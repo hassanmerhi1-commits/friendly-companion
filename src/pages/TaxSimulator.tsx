@@ -24,7 +24,7 @@ import {
   MapPin,
   Users,
 } from 'lucide-react';
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import {
   calculatePayroll,
   formatAOA,
@@ -126,10 +126,7 @@ export default function TaxSimulator() {
   const [contractFilter, setContractFilter] = useState<'all' | 'employee' | 'colaborador'>('all');
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: pt ? 'Simulador-IRT' : 'Tax-Simulator',
-  });
+  const handlePrint = () => { void printElement(printRef.current, pt ? 'Simulador-IRT' : 'Tax-Simulator'); };
 
   const activeEmployees = useMemo(
     () =>

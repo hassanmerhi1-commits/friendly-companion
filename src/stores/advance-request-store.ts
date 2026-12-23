@@ -6,6 +6,9 @@ import { useEmployeeStore } from '@/stores/employee-store';
 import { useBranchStore } from '@/stores/branch-store';
 import { useDeductionStore } from '@/stores/deduction-store';
 import { useLoanStore } from '@/stores/loan-store';
+import { loanDuplicatesOpenDeduction } from '@/lib/termination-settlement';
+
+const approvingAdvanceIds = new Set<string>();
 import type { AdvanceRequest, AdvanceRequestFormData, AdvanceRequestStatus } from '@/types/advance-request';
 
 interface AdvanceRequestState {
@@ -109,7 +112,9 @@ export function computeEmployeeAmountOwed(employeeId: string): number {
     .getState()
     .loans.filter((l) => l.employeeId === employeeId && l.status === 'active');
   const dedSum = deductions.reduce((s, d) => s + (Number(d.remainingAmount) || 0), 0);
-  const loanSum = loans.reduce((s, l) => s + (Number(l.remainingAmount) || 0), 0);
+  const loanSum = loans
+    .filter((l) => !loanDuplicatesOpenDeduction(l, deductions))
+    .reduce((s, l) => s + (Number(l.remainingAmount) || 0), 0);
   return Math.round((dedSum + loanSum) * 100) / 100;
 }
 
@@ -174,7 +179,7 @@ export const useAdvanceRequestStore = create<AdvanceRequestState>()((set, get) =
       deductFromPeriodId: data.deductFromPeriodId || undefined,
       status: 'pending',
       requestedByUserId: user?.id,
-      requestedByName: user?.fullName || user?.username,
+      requestedByName: user?.name || user?.username,
       requestDate: data.requestDate || now.slice(0, 10),
       createdAt: now,
       updatedAt: now,
@@ -267,6 +272,11 @@ export const useAdvanceRequestStore = create<AdvanceRequestState>()((set, get) =
   },
 
   approveRequest: async (id) => {
+    if (approvingAdvanceIds.has(id)) {
+      return { success: false, error: 'Pedido já está a ser processado' };
+    }
+    approvingAdvanceIds.add(id);
+    try {
     const current = get().requests.find((r) => r.id === id);
     if (!current) return { success: false, error: 'Pedido não encontrado' };
     if (current.status !== 'pending') {
@@ -296,7 +306,7 @@ export const useAdvanceRequestStore = create<AdvanceRequestState>()((set, get) =
       ...current,
       status: 'approved',
       reviewedByUserId: user?.id,
-      reviewedByName: user?.fullName || user?.username,
+      reviewedByName: user?.name || user?.username,
       reviewedAt: now,
       deductionId: deduction.id,
       rejectionReason: undefined,
@@ -305,7 +315,10 @@ export const useAdvanceRequestStore = create<AdvanceRequestState>()((set, get) =
 
     const { id: _id, ...dbFields } = mapToDbRow(updated) as any;
     const ok = await liveUpdate('advance_requests', id, dbFields);
-    if (!ok) return { success: false, error: 'Erro ao aprovar pedido' };
+    if (!ok) {
+      await useDeductionStore.getState().deleteDeduction(deduction.id);
+      return { success: false, error: 'Erro ao aprovar pedido' };
+    }
 
     await get().loadRequests();
     logAudit({
@@ -322,6 +335,9 @@ export const useAdvanceRequestStore = create<AdvanceRequestState>()((set, get) =
       },
     });
     return { success: true };
+    } finally {
+      approvingAdvanceIds.delete(id);
+    }
   },
 
   rejectRequest: async (id, rejectionReason) => {
@@ -339,7 +355,7 @@ export const useAdvanceRequestStore = create<AdvanceRequestState>()((set, get) =
       ...current,
       status: 'rejected',
       reviewedByUserId: user?.id,
-      reviewedByName: user?.fullName || user?.username,
+      reviewedByName: user?.name || user?.username,
       reviewedAt: now,
       rejectionReason: reason,
       updatedAt: now,

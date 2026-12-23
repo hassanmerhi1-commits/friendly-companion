@@ -308,12 +308,10 @@ export const useEmployeeStore = create<EmployeeState>()((set, get) => ({
       return { success: false, error: formatIdentityConflict(former, 'pt') };
     }
 
-    // Check for duplicate employee number (active or other non-terminated)
+    // Employee numbers stay unique, including terminated staff.
     if (data.employeeNumber) {
       const existingByNumber = get().employees.find(
-        (e) =>
-          e.employeeNumber.toLowerCase() === data.employeeNumber!.toLowerCase() &&
-          e.status !== 'terminated'
+        (e) => e.employeeNumber.toLowerCase() === data.employeeNumber!.toLowerCase()
       );
       if (existingByNumber) {
         return { success: false, error: 'Número de funcionário já existe / Employee number already exists' };
@@ -774,7 +772,23 @@ export const useEmployeeStore = create<EmployeeState>()((set, get) => ({
 
     try {
       const termRows = await liveGetAll<any>('terminations');
-      const lightTerm = termRows.find(
+      const completedFull = termRows.find(
+        (t) =>
+          t.employee_id === id &&
+          (t.status || 'completed') === 'completed' &&
+          t.is_light_exit !== 1 &&
+          Number(t.total_package || 0) > 0
+      );
+      if (completedFull) {
+        const { useHRStore } = await import('@/stores/hr-store');
+        const reversed = await useHRStore.getState().reverseTermination(id, data.processedBy);
+        if (!reversed.success) {
+          return { success: false, error: reversed.error || 'Erro ao recontratar funcionário' };
+        }
+      }
+
+      const termRowsAfter = await liveGetAll<any>('terminations');
+      const lightTerm = termRowsAfter.find(
         (t) => t.employee_id === id && (t.is_light_exit === 1 || t.total_package === 0)
       );
       if (lightTerm) {

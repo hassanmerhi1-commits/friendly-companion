@@ -14,6 +14,28 @@ function isElectronRuntime() {
   return typeof window !== 'undefined' && (window as any).electronAPI?.isElectron === true;
 }
 
+/** Print a rendered element through the Electron-safe printHtml path. */
+export async function printElement(element: HTMLElement | null, title = 'Print') {
+  if (!element) return;
+  const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+    .map((node) => node.outerHTML)
+    .join('\n');
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>${title}</title>
+  ${styles}
+  <style>
+    @page { margin: 10mm; }
+    html, body { background: #fff; margin: 0; padding: 0; }
+  </style>
+</head>
+<body>${element.innerHTML}</body>
+</html>`;
+  await printHtml(html);
+}
+
 /**
  * Prints a full HTML document.
  * - Web: opens a new window/tab and prints it.

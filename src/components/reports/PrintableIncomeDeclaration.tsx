@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
-import { useReactToPrint } from 'react-to-print';
+import { printElement } from '@/lib/print';
 import { formatAOA } from '@/lib/angola-labor-law';
 import type { PayrollEntry, PayrollPeriod } from '@/types/payroll';
 import type { Employee } from '@/types/employee';
@@ -37,10 +37,7 @@ export const PrintableIncomeDeclaration: React.FC<PrintableIncomeDeclarationProp
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: `Declaracao-Rendimentos-${employee.firstName}-${employee.lastName}-${year}`,
-  });
+  const handlePrint = () => { void printElement(printRef.current, `Declaracao-Rendimentos-${employee.firstName}-${employee.lastName}-${year}`); };
 
   // Filter entries for this employee and year
   const yearPeriods = periods.filter(p => p.year === year);
